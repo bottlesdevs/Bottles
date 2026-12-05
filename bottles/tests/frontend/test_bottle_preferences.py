@@ -381,3 +381,48 @@ def test_graphics_success_updates_both_selectors():
     view.combo_dxvk.set_selected.assert_called_once_with(2)
     view.combo_vkd3d.set_selected.assert_called_once_with(2)
     view.queue.end_task.assert_called_once()
+
+
+def test_runner_switch_finishes_without_a_steam_runtime_handler(monkeypatch):
+    from gi.repository import Gtk
+
+    from bottles.backend.models.result import Result
+    from bottles.frontend.views import bottle_preferences
+    from bottles.frontend.views.bottle_preferences import PreferencesView
+
+    config = BottleConfig(Runner="soda-11.0-10")
+    config.Parameters.use_steam_runtime = True
+    view = SimpleNamespace(
+        config=config,
+        manager=SimpleNamespace(runners_available=[config.Runner]),
+        combo_runner=Mock(),
+        switch_nvapi=Mock(),
+        combo_d7vk=Mock(),
+        combo_dxvk=Mock(),
+        combo_nvapi=Mock(),
+        combo_vkd3d=Mock(),
+        spinner_runner=Mock(),
+        queue=Mock(),
+        details=Mock(),
+        switch_steam_runtime=Gtk.Switch(),
+        _steam_runtime_handler=None,
+        _PreferencesView__update_adaptive_launch_support=Mock(),
+        _PreferencesView__update_esync_warning=Mock(),
+    )
+    view.combo_runner.get_selected.return_value = 0
+    view._PreferencesView__set_steam_runtime_switch = (
+        PreferencesView._PreferencesView__set_steam_runtime_switch.__get__(view)
+    )
+    monkeypatch.setattr(bottle_preferences.GtkUtils, "run_in_main_loop", lambda fn: fn)
+    monkeypatch.setattr(
+        bottle_preferences,
+        "RunAsync",
+        lambda _func, callback, **_kwargs: callback(Result(True, data={"config": config})),
+    )
+
+    PreferencesView._PreferencesView__set_runner(view)
+
+    assert view.switch_steam_runtime.get_active()
+    view.spinner_runner.stop.assert_called_once()
+    view.combo_runner.set_sensitive.assert_called_with(True)
+    view.queue.end_task.assert_called_once()

@@ -15,7 +15,6 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
-import contextlib
 import os
 import re
 from gettext import gettext as _
@@ -185,8 +184,9 @@ class PreferencesView(Adw.PreferencesPage):
         steam_runtimes = RuntimeManager.get_runtimes("steam")
         self.row_steam_runtime.set_visible(True)
         self.switch_steam_runtime.set_sensitive(bool(steam_runtimes))
+        self._steam_runtime_handler = None
         if steam_runtimes:
-            self.switch_steam_runtime.connect(
+            self._steam_runtime_handler = self.switch_steam_runtime.connect(
                 "state-set", self.__toggle_feature_cb, "use_steam_runtime"
             )
         else:
@@ -655,8 +655,6 @@ class PreferencesView(Adw.PreferencesPage):
         self.switch_gamescope.handler_block_by_func(self.__toggle_gamescope)
         self.switch_sandbox.handler_block_by_func(self.__toggle_feature_cb)
         self.switch_discrete.handler_block_by_func(self.__toggle_feature_cb)
-        with contextlib.suppress(TypeError):
-            self.switch_steam_runtime.handler_block_by_func(self.__toggle_feature_cb)
         self.combo_runner.handler_block_by_func(self.__set_runner)
         self.combo_d7vk.handler_block_by_func(self.__set_d7vk)
         self.combo_dxvk.handler_block_by_func(self.__set_dxvk)
@@ -685,7 +683,7 @@ class PreferencesView(Adw.PreferencesPage):
         self.switch_gamemode.set_active(parameters.gamemode)
         self.switch_gamescope.set_active(parameters.gamescope)
         self.switch_sandbox.set_active(parameters.sandbox)
-        self.switch_steam_runtime.set_active(parameters.use_steam_runtime)
+        self.__set_steam_runtime_switch(parameters.use_steam_runtime)
         self.switch_vmtouch.set_active(parameters.vmtouch)
         self.switch_adaptive_launch.set_active(parameters.adaptive_launch)
         self.switch_eagle_tracing.set_active(parameters.eagle_tracing)
@@ -816,8 +814,6 @@ class PreferencesView(Adw.PreferencesPage):
         self.switch_gamescope.handler_unblock_by_func(self.__toggle_gamescope)
         self.switch_sandbox.handler_unblock_by_func(self.__toggle_feature_cb)
         self.switch_discrete.handler_unblock_by_func(self.__toggle_feature_cb)
-        with contextlib.suppress(TypeError):
-            self.switch_steam_runtime.handler_unblock_by_func(self.__toggle_feature_cb)
         self.combo_runner.handler_unblock_by_func(self.__set_runner)
         self.combo_d7vk.handler_unblock_by_func(self.__set_d7vk)
         self.combo_dxvk.handler_unblock_by_func(self.__set_dxvk)
@@ -997,6 +993,17 @@ class PreferencesView(Adw.PreferencesPage):
 
         self.__toggle_feature(state=state, key="dxvk_nvapi")
 
+    def __set_steam_runtime_switch(self, active):
+        handler = self._steam_runtime_handler
+        if handler is None:
+            self.switch_steam_runtime.set_active(active)
+            return
+        self.switch_steam_runtime.handler_block(handler)
+        try:
+            self.switch_steam_runtime.set_active(active)
+        finally:
+            self.switch_steam_runtime.handler_unblock(handler)
+
     def __set_runner(self, *_args):
         """Set the runner to use for the bottle"""
 
@@ -1028,14 +1035,9 @@ class PreferencesView(Adw.PreferencesPage):
                     self.config = result.data["config"]
                 self.__update_adaptive_launch_support()
                 self.__update_esync_warning(self.config.Parameters.sync)
-                if self.config.Parameters.use_steam_runtime:
-                    self.switch_steam_runtime.handler_block_by_func(
-                        self.__toggle_feature_cb
-                    )
-                    self.switch_steam_runtime.set_active(True)
-                    self.switch_steam_runtime.handler_unblock_by_func(
-                        self.__toggle_feature_cb
-                    )
+                self.__set_steam_runtime_switch(
+                    self.config.Parameters.use_steam_runtime
+                )
 
             set_widgets_status(True)
             self.queue.end_task()
