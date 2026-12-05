@@ -46,7 +46,7 @@ class RepositoryManager:
         },
         "dependencies": {
             "sources": (
-                "https://raw.githubusercontent.com/bottlesdevs/dependencies/ff1811fc3df01127199a9939fa799fdaa2595adf/",
+                "https://raw.githubusercontent.com/bottlesdevs/dependencies/272b61ccdbf049128f5600f0fa5c1ecf176bc8ca/",
                 "https://proxy.usebottles.com/repo/dependencies/",
             ),
             "index": "",
