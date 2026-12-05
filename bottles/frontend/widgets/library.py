@@ -23,7 +23,7 @@ from bottles.backend.logger import Logger
 from bottles.backend.managers.library import LibraryManager
 from bottles.backend.managers.thumbnail import ThumbnailManager
 from bottles.backend.models.result import Result
-from bottles.backend.umu import UmuRepositoryError
+from bottles.backend.umu import UmuRepositoryError, UmuSandboxProtonError
 from bottles.backend.utils.manager import ManagerUtils
 from bottles.backend.utils.threading import RunAsync
 from bottles.backend.wine.wineboot import WineBoot
@@ -478,7 +478,12 @@ class LibraryEntry(Gtk.Box):
                 GLib.source_remove(source)
             self.label_source.set_text("UMU")
             self.__reset_buttons(True)
-            if error:
+            if isinstance(error, UmuSandboxProtonError):
+                self.window.show_toast(
+                    _("Choose an installed Proton version for the dedicated sandbox.")
+                )
+                self.window.show_umu_game_settings(str(self.game.id))
+            elif error:
                 self.window.show_toast(_("The game could not be started."))
             elif return_code:
                 self.window.show_toast(

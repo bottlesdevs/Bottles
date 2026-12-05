@@ -16,6 +16,7 @@ from bottles.backend.umu.executor import (
     UmuCommand,
     UmuExecutor,
     UmuProcessError,
+    UmuSandboxProtonError,
     UmuWinetricksError,
 )
 from bottles.backend.umu.models import (
@@ -66,6 +67,7 @@ __all__ = [
     "UmuModelError",
     "UmuPrefix",
     "UmuProcessError",
+    "UmuSandboxProtonError",
     "UmuProtonCatalog",
     "UmuProtonChoice",
     "UmuProvider",

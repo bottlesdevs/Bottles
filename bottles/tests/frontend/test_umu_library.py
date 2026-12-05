@@ -14,15 +14,17 @@ Gio.resources_register(Gio.Resource.load(os.environ.get(
 from bottles.frontend.widgets import library
 
 
-@pytest.mark.parametrize("error", [False, True])
+@pytest.mark.parametrize(
+    "error", [None, RuntimeError("launch failed"), library.UmuSandboxProtonError()]
+)
 def test_umu_launch_shows_download_status_until_launch_finishes(monkeypatch, error):
     callbacks = {}
     executor = Mock()
     executor.status_for.return_value = "downloading"
     entry = SimpleNamespace(
-        game=SimpleNamespace(state="ready", name="Game"),
+        game=SimpleNamespace(state="ready", name="Game", id="game-id"),
         manager=SimpleNamespace(get_umu_executor=lambda: executor),
-        window=SimpleNamespace(show_toast=Mock()),
+        window=SimpleNamespace(show_toast=Mock(), show_umu_game_settings=Mock()),
         label_source=Gtk.Label(label="UMU"),
         btn_remove=Mock(), btn_stop=Mock(), btn_run=Mock(),
         _LibraryEntry__reset_buttons=Mock(),
@@ -55,8 +57,16 @@ def test_umu_launch_shows_download_status_until_launch_finishes(monkeypatch, err
 
     assert entry.label_source.get_text() == "UMU"
     entry._LibraryEntry__reset_buttons.assert_called_once_with(True)
-    if error:
+    if isinstance(error, library.UmuSandboxProtonError):
         remove.assert_called_once_with(42)
-        assert entry.window.show_toast.call_args.args == ("The game could not be started.",)
+        entry.window.show_toast.assert_called_with(
+            "Choose an installed Proton version for the dedicated sandbox."
+        )
+        entry.window.show_umu_game_settings.assert_called_once_with("game-id")
+    elif error:
+        remove.assert_called_once_with(42)
+        entry.window.show_toast.assert_called_with("The game could not be started.")
+        entry.window.show_umu_game_settings.assert_not_called()
     else:
         remove.assert_not_called()
+        entry.window.show_umu_game_settings.assert_not_called()

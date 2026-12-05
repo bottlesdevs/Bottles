@@ -60,6 +60,10 @@ class UmuProcessError(RuntimeError):
     pass
 
 
+class UmuSandboxProtonError(UmuProcessError):
+    pass
+
+
 class UmuWinetricksError(ValueError):
     pass
 
@@ -148,7 +152,7 @@ class UmuExecutor:
 
         source = Path(proton).expanduser()
         if not source.is_absolute() or not source.is_dir():
-            raise UmuProcessError(
+            raise UmuSandboxProtonError(
                 "Dedicated Flatpak sandboxes require an installed Proton version"
             )
         source = source.resolve()
