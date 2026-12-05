@@ -1,6 +1,6 @@
 project(
 	'bottles',
-	version: '67.9',
+	version: '67.10',
 	meson_version: '>= 1.5.0',
 	default_options: [
 		'warning_level=2',
