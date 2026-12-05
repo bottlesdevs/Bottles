@@ -85,6 +85,15 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="67.8" date="2026-12-05">
+      <description translate="no">
+        <ul>
+          <li>Fixed the runner switch getting stuck when Steam Runtime is unavailable</li>
+          <li>Restored uninstall support for .NET Framework 4.8.1 in existing bottles</li>
+          <li>Opened Proton settings when a dedicated Flatpak sandbox needs an installed runner</li>
+        </ul>
+      </description>
+    </release>
     <release version="67.7" date="2026-11-17">
       <description translate="no">
         <ul>
