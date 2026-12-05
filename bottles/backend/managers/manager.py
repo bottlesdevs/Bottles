@@ -799,11 +799,11 @@ class Manager(metaclass=Singleton):
 
     def remove_dependency(self, config: BottleConfig, dependency: list):
         """Uninstall a dependency and remove it from the bottle config."""
-        dependency = dependency[0]
+        dependency, metadata = dependency
         logging.info(f"Removing {dependency} dependency from {config.Name}")
-        uninstallers = config.Uninstallers
-
-        names = Uninstaller.get_names(uninstallers.get(dependency))
+        saved = config.Uninstallers.get(dependency)
+        names = Uninstaller.get_dependency_names(saved, metadata)
+        recorded = bool(Uninstaller.get_names(saved))
         if not names:
             return Result(
                 status=False,
@@ -812,7 +812,11 @@ class Manager(metaclass=Singleton):
 
         uninstaller = Uninstaller(config)
         for name in names:
-            result = uninstaller.from_name(name)
+            result = (
+                uninstaller.from_name(name)
+                if recorded
+                else uninstaller.from_name(name, require_exact=True)
+            )
             if not result.ok:
                 return Result(
                     False,

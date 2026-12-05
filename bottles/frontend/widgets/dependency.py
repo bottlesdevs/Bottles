@@ -103,9 +103,8 @@ class DependencyEntry(Adw.ActionRow):
             self.btn_install.set_visible(False)
             self.btn_reinstall.set_visible(True)
             uninstaller = self.config.Uninstallers.get(dependency[0])
-            self.btn_remove.set_visible(
-                bool(Uninstaller.get_names(uninstaller))
-            )
+            names = Uninstaller.get_dependency_names(uninstaller, dependency[1])
+            self.btn_remove.set_visible(bool(names))
 
         cached_by_arch = dependency[1].get("Cached", {})
         cached = (

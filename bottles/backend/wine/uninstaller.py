@@ -24,7 +24,13 @@ class Uninstaller(WineProgram):
             return []
         return list(dict.fromkeys(names))
 
-    def get_uuid(self, name: Optional[str] = None):
+    @classmethod
+    def get_dependency_names(cls, saved, metadata):
+        return cls.get_names(saved) or cls.get_names(
+            metadata.get("Uninstallers", metadata.get("Uninstaller"))
+        )
+
+    def get_uuid(self, name: Optional[str] = None, *, exact: bool = False):
         res = self.launch(args="--list 2>&1", communicate=True, action_name="get_uuid")
 
         if name is None or not res.ready:
@@ -33,7 +39,11 @@ class Uninstaller(WineProgram):
         matches = []
         for line in res.data.splitlines():
             uuid, separator, display_name = line.partition("|||")
-            if separator and name.casefold() in display_name.casefold():
+            if not separator:
+                continue
+            candidate = display_name.strip().casefold()
+            match = name.casefold() == candidate if exact else name.casefold() in candidate
+            if match:
                 matches.append(uuid.strip())
         matches.reverse()
         res.data = "\n".join(matches)
@@ -47,11 +57,13 @@ class Uninstaller(WineProgram):
 
         return self.launch(args=args, communicate=True, action_name="from_uuid")
 
-    def from_name(self, name: str):
-        res = self.get_uuid(name)
+    def from_name(self, name: str, *, require_exact: bool = False):
+        res = self.get_uuid(name, exact=True) if require_exact else self.get_uuid(name)
         if not res.ok:
             return res
         if not res.has_data:
+            if require_exact:
+                return Result(False, message=f"No installed program matches {name}.")
             """
             No UUID found, at this point it is safe to assume that the
             program is not installed
