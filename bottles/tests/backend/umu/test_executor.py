@@ -549,6 +549,36 @@ def test_dedicated_sandbox_exposes_managed_proton(monkeypatch, tmp_path):
     assert "require_tool_appid" not in manifest
 
 
+def test_flatpak_extension_launches_proton_at_the_steam_runtime_path(monkeypatch, tmp_path):
+    repository = UmuGameRepository(tmp_path / "umu")
+    game = _game(repository, tmp_path)
+    proton = _installed_proton(tmp_path, require_tool_appid="4183110")
+    proton.joinpath("protonfixes").mkdir()
+    proton.joinpath("protonfixes", "winetricks").touch()
+    runtime_environment = {"FLATPAK_ID": "com.usebottles.bottles"}
+    executor = _executor(repository, tmp_path, runtime_environment)
+    executor.proton_resolver = lambda _value: str(proton)
+    monkeypatch.setattr(executor_module, "_FLATPAK_COMPAT_TOOLS", proton.parent)
+
+    command = executor.prepare(game)
+    staged = Path(command.env["PROTONPATH"])
+
+    assert staged != proton
+    runtime_source = Path("/run/parent") / proton.relative_to("/")
+    assert (staged / "proton").readlink() == runtime_source / "proton"
+    assert (staged / "files").readlink() == runtime_source / "files"
+    assert (staged / "protonfixes").is_dir()
+    assert (
+        (staged / "protonfixes" / "winetricks").readlink()
+        == runtime_source / "protonfixes" / "winetricks"
+    )
+    manifest = vdf.loads((staged / "toolmanifest.vdf").read_text())["manifest"]
+    assert manifest["require_tool_appid"] == "4183110"
+    assert "UMU_NO_RUNTIME" not in command.env
+    assert command.readable_paths == ()
+    assert executor.prepare(game) == command
+
+
 def test_flatpak_sandbox_keeps_proton_without_required_runtime(monkeypatch, tmp_path):
     repository = UmuGameRepository(tmp_path / "umu")
     game_folder = tmp_path / "Game Files"

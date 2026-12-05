@@ -70,6 +70,7 @@ class UmuWinetricksError(ValueError):
 
 _WINETRICKS_VERB_PATTERN = re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_-]*(=[a-zA-Z0-9]*)?$")
 _SESSION_BUS_PREFIX = "unix:path="
+_FLATPAK_COMPAT_TOOLS = Path("/app/share/steam/compatibilitytools.d")
 
 
 @dataclass(frozen=True)
@@ -140,10 +141,10 @@ class UmuExecutor:
     def _absolute_path(path: Path) -> Path:
         return path.expanduser().resolve(strict=False)
 
-    def _sandbox_proton(
+    def _flatpak_proton(
         self, game: UmuGame, proton: str
     ) -> tuple[str, tuple[Path, ...]]:
-        if not game.sandbox or not (
+        if not (
             "FLATPAK_ID" in self.base_environment
             or self.base_environment.get("container") == "flatpak"
             or "FLATPAK_ID" in os.environ
@@ -151,6 +152,9 @@ class UmuExecutor:
             return proton, ()
 
         source = Path(proton).expanduser()
+        extension = source.is_relative_to(_FLATPAK_COMPAT_TOOLS)
+        if not game.sandbox and not extension:
+            return proton, ()
         if not source.is_absolute() or not source.is_dir():
             raise UmuSandboxProtonError(
                 "Dedicated Flatpak sandboxes require an installed Proton version"
@@ -170,25 +174,43 @@ class UmuExecutor:
         except (KeyError, OSError, SyntaxError, TypeError, ValueError) as error:
             raise UmuProcessError("The selected Proton manifest is invalid") from error
 
+        readable_paths = (source,) if game.sandbox else ()
         if "require_tool_appid" not in properties:
-            return str(source), (source,)
-        while "require_tool_appid" in properties:
-            properties.pop("require_tool_appid")
+            return str(source), readable_paths
+        if game.sandbox:
+            while "require_tool_appid" in properties:
+                properties.pop("require_tool_appid")
+        elif not source.is_relative_to(_FLATPAK_COMPAT_TOOLS):
+            return proton, ()
 
         digest = sha256(f"{source}\0".encode() + manifest_data).hexdigest()[:20]
-        shadow = self.data_root / "sandbox-tools" / digest
+        directory = "sandbox-tools" if game.sandbox else "flatpak-tools"
+        shadow = self.data_root / directory / digest
+        if shadow.is_symlink():
+            raise UmuProcessError("The Proton cache is invalid")
         shadow.mkdir(parents=True, exist_ok=True)
+        # Steam Runtime sees the outer Flatpak application under /run/parent.
+        runtime_source = (
+            source if game.sandbox else Path("/run/parent") / source.relative_to("/")
+        )
         for child in source.iterdir():
             if child.name == "toolmanifest.vdf":
                 continue
             target = shadow / child.name
-            if target.is_symlink():
-                if target.resolve(strict=False) != child.resolve(strict=False):
-                    raise UmuProcessError("The Proton sandbox cache is invalid")
-                continue
-            if target.exists():
-                raise UmuProcessError("The Proton sandbox cache is invalid")
-            target.symlink_to(child, target_is_directory=child.is_dir())
+            if child.name == "compatibilitytool.vdf":
+                self._link_proton_file(child, target)
+            elif not game.sandbox and child.name == "protonfixes" and child.is_dir():
+                # UMU uses this directory as its working directory before starting
+                # Steam Runtime, where the scripts themselves are available.
+                if target.is_symlink():
+                    raise UmuProcessError("The Proton cache is invalid")
+                target.mkdir(exist_ok=True)
+                for script in child.iterdir():
+                    self._link_proton_file(
+                        runtime_source / child.name / script.name, target / script.name
+                    )
+            else:
+                self._link_proton_file(runtime_source / child.name, target)
         shadow_manifest = shadow / "toolmanifest.vdf"
         temporary_manifest = (
             shadow / f".toolmanifest-{os.getpid()}-{threading.get_ident()}"
@@ -198,7 +220,17 @@ class UmuExecutor:
             encoding="utf-8",
         )
         temporary_manifest.replace(shadow_manifest)
-        return str(shadow), (source,)
+        return str(shadow), readable_paths
+
+    @staticmethod
+    def _link_proton_file(source: Path, target: Path) -> None:
+        try:
+            target.symlink_to(source)
+        except FileExistsError:
+            if not target.is_symlink() or (
+                target.resolve(strict=False) != source.resolve(strict=False)
+            ):
+                raise UmuProcessError("The Proton cache is invalid") from None
 
     def _environment(
         self, game: UmuGame, *, prefix_only: bool
@@ -218,7 +250,7 @@ class UmuExecutor:
         environment.update(game.environment)
         resolved_proton = self.proton_resolver(game.proton)
         runner = Path(resolved_proton).name
-        proton, readable_paths = self._sandbox_proton(game, resolved_proton)
+        proton, readable_paths = self._flatpak_proton(game, resolved_proton)
         environment.update(
             {
                 "GAMEID": game.game_id,
