@@ -181,6 +181,15 @@ template $UmuGameDialog: Adw.Dialog {
         }
       }
 
+      Adw.PreferencesGroup group_programs {
+        title: _("Additional Programs");
+
+        header-suffix: Button btn_add_program {
+          icon-name: "list-add-symbolic";
+          tooltip-text: _("Add Program");
+        };
+      }
+
       Adw.PreferencesGroup {
         title: _("Dependencies");
         description: _("Use Bottles recipes compatible with UMU or install Winetricks verbs. Protonfixes remains managed by UMU.");

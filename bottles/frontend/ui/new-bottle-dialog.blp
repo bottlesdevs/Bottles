@@ -97,6 +97,12 @@ template $BottlesNewBottleDialog: Adw.Dialog {
           }
 
           Adw.PreferencesGroup {
+            Adw.SwitchRow switch_gaming_settings {
+              title: _("Show Gaming Settings");
+              active: true;
+              visible: bind custom.active;
+            }
+
             Adw.ComboRow combo_arch {
               title: _("Architecture");
               subtitle: _("64-bit is recommended for most users");

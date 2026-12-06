@@ -941,6 +941,7 @@ class ManagerUtils:
     ):
         locales = [
             "sys",
+            "ar_SA",
             "bg_BG",
             "cs_CZ",
             "da_DK",
@@ -973,6 +974,7 @@ class ManagerUtils:
         ]
         names = [
             _("System"),
+            _("Arabic"),
             _("Bulgarian"),
             _("Czech"),
             _("Danish"),

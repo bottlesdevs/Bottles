@@ -216,6 +216,7 @@ def test_installed_dependency_is_removed_from_batch_selection():
     entry = SimpleNamespace(
         btn_install=WidgetStub(visible=True),
         btn_remove=WidgetStub(),
+        label_no_uninstaller=WidgetStub(),
         btn_reinstall=WidgetStub(),
         check_select=check_select,
         spinner=WidgetStub(),

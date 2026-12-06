@@ -25,6 +25,7 @@ import subprocess
 import sys
 import uuid
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import gi
@@ -54,6 +55,8 @@ from bottles.backend.state import EventManager, Events
 from bottles.backend.umu import (
     DEFAULT_PROTON_VALUE,
     UMU_STORE_IDS,
+    UmuLaunchEntry,
+    UmuProcessError,
     UmuRepositoryError,
 )
 from bottles.backend.utils import json, yaml
@@ -307,7 +310,12 @@ class CLI:
         )
         umu_parser.add_argument("--game", help="UMU game id or exact name")
         umu_parser.add_argument("--name", help="Game name")
-        umu_parser.add_argument("--executable", help="Windows executable or installer")
+        umu_target = umu_parser.add_mutually_exclusive_group()
+        umu_target.add_argument("--executable", help="Windows executable or installer")
+        umu_target.add_argument("--program", help="Exact name of a saved program (run)")
+        umu_parser.add_argument(
+            "--arg", action="append", help="Launch argument (run, repeatable)"
+        )
         umu_parser.add_argument("--game-id", default="umu-default")
         umu_parser.add_argument("--store", choices=UMU_STORE_IDS, default="none")
         umu_parser.add_argument("--proton", help="Proton version or path")
@@ -401,6 +409,8 @@ class CLI:
         EventManager.wait(Events.ComponentsOrganizing)
         repository = manager.umu_repository
         action = self.args.action
+        if action != "run" and (self.args.program or self.args.arg):
+            self.parser.error("--program and --arg are only supported by umu run")
 
         if action == "list":
             games = repository.list_games()
@@ -508,8 +518,36 @@ class CLI:
             sys.stderr.write("The UMU game is not ready to run\n")
             raise SystemExit(1)
 
-        executor.run(game)
-        return_code = executor.wait(game)
+        try:
+            if action == "run":
+                if self.args.program:
+                    program = next(
+                        (item for item in game.programs if item.name == self.args.program),
+                        None,
+                    )
+                    if program is None:
+                        raise ValueError(f"UMU program not found: {self.args.program}")
+                    if self.args.arg is not None:
+                        program = UmuLaunchEntry(
+                            program.name, program.executable, self.args.arg
+                        )
+                    game = game.with_program(program)
+                    if not game.executable.is_file():
+                        raise ValueError(f"Executable not found: {game.executable}")
+                elif self.args.executable:
+                    executable = Path(self.args.executable).expanduser().resolve()
+                    if not executable.is_file():
+                        raise ValueError(f"Executable not found: {executable}")
+                    game = game.with_program(
+                        UmuLaunchEntry(game.name, executable, self.args.arg or ())
+                    )
+                elif self.args.arg is not None:
+                    game = replace(game, arguments=tuple(self.args.arg))
+            executor.run(game)
+            return_code = executor.wait(game)
+        except (OSError, ValueError, UmuProcessError) as error:
+            sys.stderr.write(f"{error}\n")
+            raise SystemExit(1) from error
         if action == "install":
             game = repository.update(
                 game,

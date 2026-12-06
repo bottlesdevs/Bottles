@@ -88,3 +88,15 @@ def test_create_bottle_tolerates_missing_components(
 
     assert captured["runner"] == expected_runner
     assert captured["dxvk"] == expected_dxvk
+    assert captured["show_gaming_settings"] is None
+
+
+@pytest.mark.parametrize("show", (False, True))
+def test_custom_bottle_remembers_gaming_settings_choice(captured, show):
+    dialog = _make_dialog(["soda-11.0-4"], [])
+    dialog.selected_environment = "custom"
+    dialog.switch_gaming_settings = SimpleNamespace(get_active=lambda: show)
+
+    BottlesNewBottleDialog.create_bottle(dialog)
+
+    assert captured["show_gaming_settings"] is show

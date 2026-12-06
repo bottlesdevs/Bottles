@@ -14,6 +14,10 @@ template $PreferencesWindow: Adw.PreferencesDialog {
     Adw.PreferencesGroup {
       title: _("Appearance");
 
+      Adw.SwitchRow switch_hide_gaming_settings {
+        title: _("Hide Gaming Settings in Non-Gaming Bottles");
+      }
+
       Adw.ActionRow row_theme {
         title: _("Dark Mode");
         subtitle: _("Whether Bottles should use the dark color scheme.");

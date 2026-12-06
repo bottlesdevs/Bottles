@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from gettext import gettext as _, ngettext
 from pathlib import Path
 
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from bottles.backend.logger import Logger
 from bottles.backend.managers.library import LibraryManager
@@ -30,8 +30,10 @@ from bottles.backend.umu import (
     UmuDatabaseEntry,
     UmuDatabaseError,
     UmuDependencyInstaller,
+    UmuLaunchEntry,
     UmuPrefix,
     UmuRepositoryError,
+    UmuSandboxProtonError,
 )
 from bottles.backend.utils.manager import ManagerUtils
 from bottles.backend.utils.threading import RunAsync
@@ -1395,6 +1397,8 @@ class UmuGameDialog(Adw.Dialog):
     entry_name = Gtk.Template.Child()
     row_executable = Gtk.Template.Child()
     btn_executable = Gtk.Template.Child()
+    group_programs = Gtk.Template.Child()
+    btn_add_program = Gtk.Template.Child()
     row_prefix = Gtk.Template.Child()
     btn_prefix = Gtk.Template.Child()
     row_proton = Gtk.Template.Child()
@@ -1439,6 +1443,7 @@ class UmuGameDialog(Adw.Dialog):
         self.switch_sandbox.set_active(game.sandbox)
         self.switch_network.set_active(game.share_net)
         self.installed_dependency_rows = []
+        self.program_rows = {}
 
         for label in _store_labels():
             self.stores.append(label)
@@ -1476,7 +1481,14 @@ class UmuGameDialog(Adw.Dialog):
         self.btn_save.connect("clicked", self.__save)
         self.entry_name.connect("changed", self.__validate_settings)
         self.entry_game_id.connect("changed", self.__validate_settings)
-        self.btn_executable.connect("clicked", self.__choose_executable)
+        self.btn_executable.connect(
+            "clicked", lambda *_args: self.__choose_executable(self.__set_executable)
+        )
+        self.btn_add_program.connect(
+            "clicked", lambda *_args: self.__choose_executable(self.__add_program)
+        )
+        for program in game.programs:
+            self.__add_program_row(program)
         self.btn_prefix.connect("clicked", self.__prefix_action)
         self.btn_proton.connect("clicked", self.__choose_proton)
         self.row_arguments.connect("activated", self.__choose_arguments)
@@ -1538,8 +1550,10 @@ class UmuGameDialog(Adw.Dialog):
             (self.entry_game_id, bool(self.entry_game_id.get_text().strip())),
         )
         executable_valid = bool(self.executable)
+        names = [name.get_text().strip() for name, *_ in self.program_rows.values()]
+        programs_valid = all(names) and len(set(names)) == len(names)
         self.btn_save.set_sensitive(
-            all(valid for _row, valid in rows) and executable_valid
+            all(valid for _row, valid in rows) and executable_valid and programs_valid
         )
         for row, valid in rows:
             if valid:
@@ -1551,7 +1565,7 @@ class UmuGameDialog(Adw.Dialog):
         else:
             self.row_executable.add_css_class("error")
 
-    def __choose_executable(self, *_args):
+    def __choose_executable(self, callback):
         def selected(dialog, result):
             try:
                 file = dialog.open_finish(result)
@@ -1565,9 +1579,7 @@ class UmuGameDialog(Adw.Dialog):
             except ValueError as error:
                 self.window.show_toast(str(error))
                 return
-            self.executable = str(executable)
-            self.row_executable.set_subtitle(self.executable)
-            self.__validate_settings()
+            callback(executable)
 
         filters, default_filter = _windows_file_filters(
             _("Windows Executables"),
@@ -1579,6 +1591,110 @@ class UmuGameDialog(Adw.Dialog):
             default_filter=default_filter,
         )
         dialog.open(self.window, callback=selected)
+
+    def __set_executable(self, executable):
+        self.executable = str(executable)
+        self.row_executable.set_subtitle(self.executable)
+        self.__validate_settings()
+
+    def __add_program(self, executable):
+        name = executable.stem
+        names = {entry.get_text().strip() for entry, *_ in self.program_rows.values()}
+        index = 2
+        while name in names:
+            name = f"{executable.stem} ({index})"
+            index += 1
+        row = self.__add_program_row(UmuLaunchEntry(name, executable))
+        row.set_expanded(True)
+        self.__validate_settings()
+
+    def __add_program_row(self, program):
+        row = Adw.ExpanderRow(title=program.name, subtitle=program.executable.name,
+                              use_markup=False)
+        name = Adw.EntryRow(title=_("Name"), text=program.name)
+        arguments = Adw.EntryRow(title=_("Arguments"), text=shlex.join(program.arguments))
+        executable = Adw.ActionRow(title=_("Executable"), use_markup=False,
+                                   subtitle=str(program.executable))
+        change = Gtk.Button(icon_name="document-open-symbolic", valign=Gtk.Align.CENTER,
+                            tooltip_text=_("Choose Executable"))
+        change.add_css_class("flat")
+        change.connect("clicked", lambda *_args: self.__choose_executable(
+            lambda path: self.__set_program_executable(row, executable, path)
+        ))
+        executable.add_suffix(change)
+        executable.set_activatable_widget(change)
+        remove = Gtk.Button(icon_name="edit-delete-symbolic", valign=Gtk.Align.CENTER,
+                            tooltip_text=_("Remove Program"))
+        remove.add_css_class("flat")
+        remove.connect("clicked", lambda *_args: self.__remove_program(row))
+        launch = Gtk.Button(icon_name="media-playback-start-symbolic",
+                            valign=Gtk.Align.CENTER, tooltip_text=_("Run Program"))
+        launch.add_css_class("flat")
+        launch.set_sensitive(self.game.state == "ready")
+        launch.connect("clicked", lambda *_args: self.__run_program(row))
+        row.add_suffix(launch)
+        row.add_suffix(remove)
+        row.add_row(name)
+        row.add_row(executable)
+        row.add_row(arguments)
+        name.bind_property("text", row, "title", GObject.BindingFlags.DEFAULT)
+        name.connect("changed", self.__validate_settings)
+        self.group_programs.add(row)
+        self.program_rows[row] = (name, arguments, program.executable)
+        return row
+
+    def __set_program_executable(self, row, executable, path):
+        name, arguments, _path = self.program_rows[row]
+        self.program_rows[row] = (name, arguments, path)
+        executable.set_subtitle(str(path))
+        row.set_subtitle(path.name)
+
+    def __remove_program(self, row):
+        del self.program_rows[row]
+        self.group_programs.remove(row)
+        self.__validate_settings()
+
+    def __read_program(self, row):
+        name, arguments, executable = self.program_rows[row]
+        return UmuLaunchEntry(
+            name.get_text().strip(), executable, shlex.split(arguments.get_text())
+        )
+
+    def __run_program(self, row):
+        try:
+            program = self.__read_program(row)
+            if not program.executable.is_file():
+                raise ValueError(_("The selected file does not exist."))
+            game = self.game.with_program(program)
+        except ValueError as error:
+            self.window.show_toast(str(error))
+            return
+
+        executor = self.window.manager.get_umu_executor()
+        if executor is None:
+            self.window.show_umu_unavailable()
+            return
+
+        def run():
+            executor.run(game)
+            GLib.idle_add(self.window.update_umu_views)
+            return executor.wait(game)
+
+        def complete(return_code, error=False):
+            if isinstance(error, UmuSandboxProtonError):
+                self.window.show_toast(
+                    _("Choose an installed Proton version for the dedicated sandbox.")
+                )
+            elif error:
+                self.window.show_toast(str(error))
+            elif return_code:
+                self.window.show_toast(
+                    _("The program exited with status {0}.").format(return_code)
+                )
+            self.window.update_umu_views()
+
+        self.window.show_toast(_('Launching "{0}"...').format(program.name))
+        RunAsync(run, callback=complete)
 
     def __prefix_action(self, *_args):
         if self.prefix_managed:
@@ -1703,6 +1819,7 @@ class UmuGameDialog(Adw.Dialog):
                 game_id=self.entry_game_id.get_text().strip(),
                 store=_selected_id(self.combo_store, STORE_IDS),
                 arguments=self.arguments,
+                programs=tuple(self.__read_program(row) for row in self.program_rows),
                 working_directory=(
                     Path(self.working_directory) if self.working_directory else None
                 ),

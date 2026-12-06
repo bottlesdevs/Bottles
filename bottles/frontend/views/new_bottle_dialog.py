@@ -81,6 +81,7 @@ class BottlesNewBottleDialog(Adw.Dialog):
     menu_duplicate = Gtk.Template.Child()
     environment_list_box = Gtk.Template.Child()
     switch_sandbox = Gtk.Template.Child()
+    switch_gaming_settings = Gtk.Template.Child()
 
     selected_environment = GObject.Property(type=str, default=None)
 
@@ -100,6 +101,9 @@ class BottlesNewBottleDialog(Adw.Dialog):
 
         self.app = self.window.get_application()
         self.manager = self.window.manager
+        self.switch_gaming_settings.set_active(
+            not self.window.settings.get_boolean("hide-gaming-settings")
+        )
         self.new_bottle_config = BottleConfig()
         self.env_recipe_path = None
         self.custom_path = ""
@@ -264,6 +268,11 @@ class BottlesNewBottleDialog(Adw.Dialog):
             arch=list(self.arch)[self.combo_arch.get_selected()],
             dxvk=self.manager.dxvk_available[0] if self.manager.dxvk_available else False,
             sandbox=self.switch_sandbox.get_active(),
+            show_gaming_settings=(
+                self.switch_gaming_settings.get_active()
+                if self.selected_environment == "custom"
+                else None
+            ),
             fn_logger=self.update_output,
             custom_environment=self.env_recipe_path,
             cancel_event=self._creation_cancel_event,

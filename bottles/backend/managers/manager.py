@@ -1819,6 +1819,7 @@ class Manager(metaclass=Singleton):
         custom_environment: Optional[str] = None,
         cancel_event: Optional[Event] = None,
         configuration: Optional[BottleConfig] = None,
+        show_gaming_settings: bool | None = None,
     ) -> Result[dict]:
         """
         Create a new bottle from the given arguments.
@@ -2075,6 +2076,8 @@ class Manager(metaclass=Singleton):
         config.Creation_Date = str(datetime.now())
         config.Update_Date = str(datetime.now())
         config.Parameters.sandbox = sandbox
+        if show_gaming_settings is not None:
+            config.Show_Gaming_Settings = show_gaming_settings
         if versioning:
             config.Versioning = True
         if configuration is None:

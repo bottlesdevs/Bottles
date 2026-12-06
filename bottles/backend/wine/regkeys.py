@@ -16,6 +16,8 @@ from bottles.backend.utils.manager import ManagerUtils
 
 logging = Logger()
 
+_WINEBUS_KEY = r"HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\winebus"
+
 
 class RegKeys:
     def __init__(self, config: BottleConfig):
@@ -294,6 +296,38 @@ class RegKeys:
             value="renderer",
             data=value,
             value_type="REG_SZ",
+        )
+
+    def get_xinput_compatibility(self) -> Result:
+        result = self.reg.launch(
+            f"query {shlex.quote(_WINEBUS_KEY)}",
+            communicate=True,
+            action_name="get_xinput_compatibility",
+        )
+        if not result.ok:
+            return result
+        for line in (result.data or "").splitlines():
+            fields = line.split()
+            if fields and fields[0].casefold() == "disablehidraw":
+                if len(fields) == 3 and fields[1] == "REG_DWORD":
+                    try:
+                        return Result(True, data=bool(int(fields[2], 16)))
+                    except ValueError:
+                        pass
+                return Result(False, message="Invalid winebus DisableHidraw value.")
+        return Result(True, data=False)
+
+    def set_xinput_compatibility(self, enabled: bool) -> Result:
+        return self.reg.import_bundle(
+            {
+                _WINEBUS_KEY: [
+                    {
+                        "value": "DisableHidraw",
+                        "key_type": "dword",
+                        "data": "00000001" if enabled else "-",
+                    },
+                ],
+            }
         )
 
     def set_audio_driver(self, driver: Optional[str]):

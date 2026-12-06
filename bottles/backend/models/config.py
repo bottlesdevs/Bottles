@@ -195,6 +195,7 @@ class BottleConfig(DictCompatMixIn):
     Registry_Rules: list = field(default_factory=list)
     session_arguments: str = ""
     run_in_terminal: bool = False
+    Show_Gaming_Settings: bool | None = None
     Language: str = "sys"  # "sys", "any valid language code"
     Winebridge: bool = False
 

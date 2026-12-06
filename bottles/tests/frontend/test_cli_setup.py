@@ -147,7 +147,7 @@ def test_umu_waits_for_components_catalog(monkeypatch, capsys):
     waits = []
     instance = object.__new__(cli.CLI)
     instance.settings = object()
-    instance.args = SimpleNamespace(action="list", json=False)
+    instance.args = SimpleNamespace(action="list", json=False, program=None, arg=None)
     monkeypatch.setattr(cli, "Manager", lambda **_kwargs: manager)
     monkeypatch.setattr(cli.EventManager, "wait", waits.append)
 
@@ -159,6 +159,47 @@ def test_umu_waits_for_components_catalog(monkeypatch, capsys):
     ]
     assert waits == [Events.ComponentsOrganizing]
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_umu_run_launches_another_executable_without_editing_game(
+    monkeypatch, tmp_path, saved
+):
+    from bottles.backend.umu import UmuGameRepository, UmuLaunchEntry
+
+    repository = UmuGameRepository(tmp_path / "umu")
+    game = repository.new_game("Game", tmp_path / "Game.exe", proton="GE-Proton")
+    tool = tmp_path / "Mod Organizer.exe"
+    tool.touch()
+    arguments = ("--profile", "Two words")
+    game = repository.update(
+        game, state="ready", sandbox=True,
+        programs=(UmuLaunchEntry("Mods", tool, arguments),),
+    )
+    launched = []
+    manager = FakeManager()
+    manager.umu_repository = repository
+    manager.get_umu_executor = lambda: SimpleNamespace(
+        run=launched.append, wait=lambda _game: 23
+    )
+    monkeypatch.setattr(cli, "Manager", lambda **_kwargs: manager)
+    monkeypatch.setattr(cli.EventManager, "wait", lambda _event: None)
+    target = ["--program", "Mods"] if saved else [
+        "--executable", str(tool), "--arg=--profile", "--arg", "Two words",
+    ]
+    monkeypatch.setattr(cli.sys, "argv", ["bottles-cli", "umu", "run", "--game", "Game", *target])
+
+    with pytest.raises(SystemExit) as error:
+        cli.CLI()
+
+    assert error.value.code == 23
+    assert len(launched) == 1
+    selected = launched[0]
+    assert selected.executable == tool
+    assert selected.arguments == arguments
+    assert selected.working_directory == tool.parent
+    assert (selected.id, selected.prefix, selected.sandbox) == (game.id, game.prefix, True)
+    assert repository.load(game.id) == game
 
 
 def test_edit_renderer_applies_registry_before_config(monkeypatch):

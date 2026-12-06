@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -105,6 +105,50 @@ class UmuPrefix:
 
 
 @dataclass(frozen=True)
+class UmuLaunchEntry:
+    name: str
+    executable: Path
+    arguments: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        object.__setattr__(self, "name", _clean_text(self.name, "program name"))
+        object.__setattr__(self, "executable", _executable_path(self.executable))
+        object.__setattr__(self, "arguments", _clean_arguments(self.arguments))
+
+    @classmethod
+    def from_dict(cls, data: object) -> "UmuLaunchEntry":
+        if not isinstance(data, Mapping):
+            raise UmuModelError("Invalid program")
+        return cls(
+            name=data.get("name"),
+            executable=data.get("executable"),
+            arguments=data.get("arguments", ()),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "executable": str(self.executable),
+            "arguments": list(self.arguments),
+        }
+
+
+def _executable_path(value: object) -> Path:
+    if not isinstance(value, (str, Path)):
+        raise UmuModelError("Invalid executable")
+    path = Path(_clean_text(str(value), "executable")).expanduser()
+    if not path.is_absolute():
+        raise UmuModelError("Executable path must be absolute")
+    return path
+
+
+def _clean_arguments(value: object) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise UmuModelError("Invalid arguments")
+    return tuple(_clean_text(item, "argument", allow_empty=True) for item in value)
+
+
+@dataclass(frozen=True)
 class UmuGame:
     id: UUID
     name: str
@@ -121,6 +165,8 @@ class UmuGame:
     share_net: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
+    programs: tuple[UmuLaunchEntry, ...] = ()
+
     def __post_init__(self):
         try:
             game_uuid = self.id if isinstance(self.id, UUID) else UUID(str(self.id))
@@ -129,13 +175,7 @@ class UmuGame:
         object.__setattr__(self, "id", game_uuid)
         object.__setattr__(self, "name", _clean_text(self.name, "game name"))
 
-        if not isinstance(self.executable, (str, Path)):
-            raise UmuModelError("Invalid executable")
-        executable = _clean_text(str(self.executable), "executable")
-        executable_path = Path(executable).expanduser()
-        if not executable_path.is_absolute():
-            raise UmuModelError("Executable path must be absolute")
-        object.__setattr__(self, "executable", executable_path)
+        object.__setattr__(self, "executable", _executable_path(self.executable))
 
         if not isinstance(self.prefix, UmuPrefix):
             raise UmuModelError("Invalid prefix")
@@ -148,12 +188,15 @@ class UmuGame:
             raise UmuModelError("Invalid store")
         object.__setattr__(self, "store", store)
 
-        if not isinstance(self.arguments, (list, tuple)):
-            raise UmuModelError("Invalid arguments")
-        arguments = tuple(
-            _clean_text(item, "argument", allow_empty=True) for item in self.arguments
-        )
-        object.__setattr__(self, "arguments", arguments)
+        object.__setattr__(self, "arguments", _clean_arguments(self.arguments))
+        if not isinstance(self.programs, (list, tuple)) or not all(
+            isinstance(program, UmuLaunchEntry) for program in self.programs
+        ):
+            raise UmuModelError("Invalid programs")
+        programs = tuple(self.programs)
+        if len({program.name for program in programs}) != len(programs):
+            raise UmuModelError("Program names must be unique")
+        object.__setattr__(self, "programs", programs)
 
         if self.working_directory in (None, ""):
             object.__setattr__(self, "working_directory", None)
@@ -177,6 +220,14 @@ class UmuGame:
             raise UmuModelError("Invalid game metadata")
         object.__setattr__(self, "extra", deepcopy(dict(self.extra)))
 
+    def with_program(self, program: UmuLaunchEntry) -> "UmuGame":
+        return replace(
+            self,
+            executable=program.executable,
+            arguments=program.arguments,
+            working_directory=program.executable.parent,
+        )
+
     @property
     def library_id(self) -> str:
         return f"umu:{self.id}"
@@ -194,6 +245,10 @@ class UmuGame:
                 f"Unsupported UMU game schema version: {schema_version}"
             )
 
+        programs = values.pop("programs", ())
+        if not isinstance(programs, (list, tuple)):
+            raise UmuModelError("Invalid programs")
+
         known = {
             "id": values.pop("id", None),
             "name": values.pop("name", None),
@@ -208,6 +263,7 @@ class UmuGame:
             "environment": values.pop("environment", {}),
             "sandbox": values.pop("sandbox", False),
             "share_net": values.pop("share_net", False),
+            "programs": tuple(UmuLaunchEntry.from_dict(program) for program in programs),
         }
         return cls(**known, extra=values)
 
@@ -233,4 +289,6 @@ class UmuGame:
                 "share_net": self.share_net,
             }
         )
+        if self.programs:
+            data["programs"] = [program.to_dict() for program in self.programs]
         return data

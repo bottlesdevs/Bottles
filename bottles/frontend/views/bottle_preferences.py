@@ -19,7 +19,7 @@ import os
 import re
 from gettext import gettext as _
 
-from gi.repository import Adw, Gdk, Gtk, Xdp
+from gi.repository import Adw, Gdk, Gio, GObject, Gtk, Xdp
 
 from bottles.backend.globals import (
     gamemode_available,
@@ -41,7 +41,7 @@ from bottles.backend.models.enum import Arch
 from bottles.backend.models.result import Result
 from bottles.backend.runner import Runner
 from bottles.backend.utils.display import DisplayUtils
-from bottles.backend.utils.generic import is_esync_missing
+from bottles.backend.utils.generic import is_esync_missing, is_ntsync_available
 from bottles.backend.utils.gpu import GPUUtils, GPUVendors
 from bottles.backend.utils.manager import ManagerUtils
 from bottles.backend.utils.threading import RunAsync
@@ -79,6 +79,8 @@ FLATPAK_INSTALL_COMMANDS = {
 @Gtk.Template(resource_path="/com/usebottles/bottles/details-preferences.ui")
 class PreferencesView(Adw.PreferencesPage):
     __gtype_name__ = "DetailsPreferences"
+
+    hide_gaming_settings = GObject.Property(type=bool, default=False)
 
     # region Widgets
     btn_manage_gamescope = Gtk.Template.Child()
@@ -152,6 +154,8 @@ class PreferencesView(Adw.PreferencesPage):
     spinner_runner = Gtk.Template.Child()
     spinner_windows = Gtk.Template.Child()
     spinner_display = Gtk.Template.Child()
+    switch_gaming_settings = Gtk.Template.Child()
+    row_controller_compatibility = Gtk.Template.Child()
     group_details = Gtk.Template.Child()
     str_list_languages = Gtk.Template.Child()
     str_list_runner = Gtk.Template.Child()
@@ -182,7 +186,11 @@ class PreferencesView(Adw.PreferencesPage):
         )
 
         steam_runtimes = RuntimeManager.get_runtimes("steam")
-        self.row_steam_runtime.set_visible(True)
+        self.switch_gaming_settings.connect("notify::active", self.__toggle_gaming_settings)
+        self.window.settings.bind(
+            "hide-gaming-settings", self, "hide-gaming-settings", Gio.SettingsBindFlags.GET
+        )
+        self.connect("notify::hide-gaming-settings", self.__update_gaming_visibility)
         self.switch_steam_runtime.set_sensitive(bool(steam_runtimes))
         self._steam_runtime_handler = None
         if steam_runtimes:
@@ -292,6 +300,9 @@ class PreferencesView(Adw.PreferencesPage):
             )
 
         # region signals
+        self.row_controller_compatibility.connect(
+            "activated", self.__show_controller_compatibility
+        )
         self.row_manage_display.connect("activated", self.__show_display_settings)
         self.row_overrides.connect(
             "activated", self.__show_feature_dialog, DLLOverridesDialog
@@ -360,7 +371,7 @@ class PreferencesView(Adw.PreferencesPage):
         self.entry_name.connect("apply", self.__save_name)
         # endregion
 
-        self.__update_nvapi_visibility()
+        self.__update_gaming_visibility()
 
         """Toggle some utilities according to its availability"""
         self.switch_gamemode.set_sensitive(gamemode_available)
@@ -638,7 +649,6 @@ class PreferencesView(Adw.PreferencesPage):
             self.btn_save_notes.set_sensitive(False)
         self.config = config
         parameters = self.config.Parameters
-        self.__update_nvapi_visibility()
 
         # temporary lock functions connected to the widgets
         self.switch_mangohud.handler_block_by_func(self.__toggle_feature_cb)
@@ -825,10 +835,11 @@ class PreferencesView(Adw.PreferencesPage):
         self.spin_frame_rate_limit.handler_unblock_by_func(self.__set_frame_rate_limit)
 
         self.__set_steam_rules()
+        self.__update_gaming_visibility()
         self.__update_adaptive_launch_support()
-        self.__update_esync_warning(parameters.sync)
+        self.__update_sync_warning(parameters.sync)
 
-    def __update_esync_warning(self, sync: str) -> None:
+    def __update_sync_warning(self, sync: str) -> None:
         if not hasattr(self, "_esync_warning"):
             self._esync_warning = self.__add_unavailable_indicator(
                 self.combo_sync,
@@ -837,6 +848,27 @@ class PreferencesView(Adw.PreferencesPage):
             )
         runner = WineCommand.get_runner_info(self.config)[0]
         self._esync_warning.set_visible(sync == "esync" and is_esync_missing(runner))
+
+        message = None
+        if sync == "ntsync" and not is_ntsync_available(runner):
+            if is_ntsync_available():
+                message = _("This runner has no NTsync support. Bottles will fall back to Fsync.")
+            else:
+                message = _(
+                    "Bottles cannot access /dev/ntsync and will fall back to Fsync. "
+                    "On Arch Linux, install ntsync-autoload on the host to load the module at boot."
+                )
+
+        warning = getattr(self, "_ntsync_warning", None)
+        if message and warning is None:
+            self._ntsync_warning = self.__add_unavailable_indicator(
+                self.combo_sync, None, message
+            )
+        elif warning is not None:
+            if message and warning.get_tooltip_text() != message:
+                warning.set_popover(self.__create_unavailable_popover(None, message))
+                warning.set_tooltip_text(message)
+            warning.set_visible(bool(message))
 
     def __update_adaptive_launch_support(self) -> None:
         tracing = tracing_supported(self.config)
@@ -892,6 +924,59 @@ class PreferencesView(Adw.PreferencesPage):
         window = dialog(window=self.window, config=self.config)
         window.present()
 
+    def __show_controller_compatibility(self, *_args):
+        config = self.config
+        regkeys = RegKeys(config)
+        self.row_controller_compatibility.set_sensitive(False)
+
+        def loaded(result, error=False):
+            self.row_controller_compatibility.set_sensitive(True)
+            if error or not result.ok:
+                self.window.show_toast(_("The controller settings could not be read."))
+            elif self.config is config:
+                self.__controller_compatibility_dialog(regkeys, result.data)
+
+        RunAsync(regkeys.get_xinput_compatibility, callback=loaded)
+
+    def __controller_compatibility_dialog(self, regkeys, enabled):
+        toggle = Gtk.CheckButton(label=_("Prefer XInput Compatibility"), active=enabled)
+        dialog = Adw.MessageDialog(
+            transient_for=self.window,
+            heading=_("Controller Compatibility"),
+            body=_(
+                "Hide raw HID devices for games that expect XInput. "
+                "Controller features such as gyro and touchpad may be unavailable. "
+                "Stop and restart the bottle after applying a change."
+            ),
+        )
+        dialog.set_extra_child(toggle)
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("apply", _("Apply"))
+        dialog.set_response_appearance("apply", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_close_response("cancel")
+
+        def applied(_dialog, response):
+            if response != "apply" or toggle.get_active() == enabled:
+                return
+
+            self.row_controller_compatibility.set_sensitive(False)
+
+            def complete(result, error=False):
+                self.row_controller_compatibility.set_sensitive(True)
+                if error or not result.ok:
+                    self.window.show_toast(_("The controller settings could not be saved."))
+                else:
+                    self.window.show_toast(_("Restart the bottle to apply the controller settings."))
+
+            RunAsync(
+                regkeys.set_xinput_compatibility,
+                callback=complete,
+                enabled=toggle.get_active(),
+            )
+
+        dialog.connect("response", applied)
+        dialog.present()
+
     def __toggle_feature(self, state: bool, key: str) -> None:
         """Toggle a specific feature."""
         self.config = self.manager.update_config(
@@ -917,8 +1002,44 @@ class PreferencesView(Adw.PreferencesPage):
         self.__toggle_feature(state=state, key="gamescope")
         self.__update_hdr_sensitivity()
 
-    def __update_nvapi_visibility(self) -> None:
-        visible = GPUUtils.is_gpu(GPUVendors.NVIDIA) or self.config.Parameters.dxvk_nvapi
+    def __update_gaming_visibility(self, *_args) -> None:
+        visible = self.config.Show_Gaming_Settings
+        if visible is None:
+            environment = self.config.Environment
+            visible = environment != "Application" and (
+                environment in ("Gaming", "Steam")
+                or not self.hide_gaming_settings
+            )
+        self.switch_gaming_settings.handler_block_by_func(self.__toggle_gaming_settings)
+        self.switch_gaming_settings.set_active(visible)
+        self.switch_gaming_settings.handler_unblock_by_func(self.__toggle_gaming_settings)
+
+        for row in (
+            self.combo_d7vk, self.combo_vkd3d, self.combo_latencyflex,
+            self.row_vkbasalt, self.row_lsfg_vk, self.row_gamescope,
+            self.spin_frame_rate_limit, self.row_mangohud, self.row_gamemode,
+            self.row_vmtouch, self.row_steam_runtime,
+        ):
+            row.set_visible(visible)
+        self.combo_dxvk.set_visible(visible and self.config.Environment != "Steam")
+        self.__update_nvapi_visibility(gaming_visible=visible)
+
+    def __toggle_gaming_settings(self, row, _property):
+        previous = self.config.Show_Gaming_Settings
+        result = self.manager.update_config(
+            self.config, "Show_Gaming_Settings", row.get_active()
+        )
+        if result.ok:
+            self.config = result.data["config"]
+        else:
+            self.config.Show_Gaming_Settings = previous
+            self.window.show_toast(_("The gaming settings preference could not be saved."))
+        self.__update_gaming_visibility()
+
+    def __update_nvapi_visibility(self, gaming_visible=True) -> None:
+        visible = gaming_visible and (
+            GPUUtils.is_gpu(GPUVendors.NVIDIA) or self.config.Parameters.dxvk_nvapi
+        )
         self.row_nvapi.set_visible(visible)
         self.combo_nvapi.set_visible(visible)
 
@@ -953,7 +1074,7 @@ class PreferencesView(Adw.PreferencesPage):
         if sync == self.config.Parameters.sync:
             return
 
-        self.__update_esync_warning(sync)
+        self.__update_sync_warning(sync)
         self.queue.add_task()
         self.combo_sync.set_sensitive(False)
         RunAsync(
@@ -1034,7 +1155,7 @@ class PreferencesView(Adw.PreferencesPage):
                 if "config" in result.data:
                     self.config = result.data["config"]
                 self.__update_adaptive_launch_support()
-                self.__update_esync_warning(self.config.Parameters.sync)
+                self.__update_sync_warning(self.config.Parameters.sync)
                 self.__set_steam_runtime_switch(
                     self.config.Parameters.use_steam_runtime
                 )

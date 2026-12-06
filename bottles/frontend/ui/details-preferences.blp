@@ -7,6 +7,10 @@ template $DetailsPreferences: Adw.PreferencesPage {
       title: _("Name");
       show-apply-button: true;
     }
+
+    Adw.SwitchRow switch_gaming_settings {
+      title: _("Show Gaming Settings");
+    }
   }
 
   Adw.PreferencesGroup {
@@ -395,6 +399,16 @@ template $DetailsPreferences: Adw.PreferencesPage {
       subtitle: _("Choose the language to use with programs.");
 
       model: StringList str_list_languages {};
+    }
+
+    Adw.ActionRow row_controller_compatibility {
+      title: _("Controller Compatibility");
+      activatable: true;
+
+      Image {
+        icon-name: "go-next-symbolic";
+        styles ["dim-label"]
+      }
     }
 
     Adw.ActionRow row_sandbox {

@@ -155,6 +155,7 @@ def test_installed_dependency_without_uninstaller_cannot_be_removed(uninstaller)
 
     assert entry.btn_reinstall.get_visible()
     assert not entry.btn_remove.get_visible()
+    assert entry.label_no_uninstaller.get_visible()
 
 
 @pytest.mark.parametrize(
