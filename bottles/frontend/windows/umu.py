@@ -1481,11 +1481,9 @@ class UmuGameDialog(Adw.Dialog):
         self.btn_save.connect("clicked", self.__save)
         self.entry_name.connect("changed", self.__validate_settings)
         self.entry_game_id.connect("changed", self.__validate_settings)
-        self.btn_executable.connect(
-            "clicked", lambda *_args: self.__choose_executable(self.__set_executable)
-        )
+        self.btn_executable.connect("clicked", self.__choose_executable)
         self.btn_add_program.connect(
-            "clicked", lambda *_args: self.__choose_executable(self.__add_program)
+            "clicked", lambda *_args: self.__choose_executable(callback=self.__add_program)
         )
         for program in game.programs:
             self.__add_program_row(program)
@@ -1565,7 +1563,7 @@ class UmuGameDialog(Adw.Dialog):
         else:
             self.row_executable.add_css_class("error")
 
-    def __choose_executable(self, callback):
+    def __choose_executable(self, *_args, callback=None):
         def selected(dialog, result):
             try:
                 file = dialog.open_finish(result)
@@ -1579,7 +1577,12 @@ class UmuGameDialog(Adw.Dialog):
             except ValueError as error:
                 self.window.show_toast(str(error))
                 return
-            callback(executable)
+            if callback is not None:
+                callback(executable)
+                return
+            self.executable = str(executable)
+            self.row_executable.set_subtitle(self.executable)
+            self.__validate_settings()
 
         filters, default_filter = _windows_file_filters(
             _("Windows Executables"),
@@ -1591,11 +1594,6 @@ class UmuGameDialog(Adw.Dialog):
             default_filter=default_filter,
         )
         dialog.open(self.window, callback=selected)
-
-    def __set_executable(self, executable):
-        self.executable = str(executable)
-        self.row_executable.set_subtitle(self.executable)
-        self.__validate_settings()
 
     def __add_program(self, executable):
         name = executable.stem
@@ -1619,7 +1617,7 @@ class UmuGameDialog(Adw.Dialog):
                             tooltip_text=_("Choose Executable"))
         change.add_css_class("flat")
         change.connect("clicked", lambda *_args: self.__choose_executable(
-            lambda path: self.__set_program_executable(row, executable, path)
+            callback=lambda path: self.__set_program_executable(row, executable, path)
         ))
         executable.add_suffix(change)
         executable.set_activatable_widget(change)

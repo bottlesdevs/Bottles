@@ -25,6 +25,7 @@ Gio.resources_register(Gio.Resource.load(str(resource_path)))
 
 from bottles.backend.models.config import BottleConfig
 from bottles.backend.models.result import Result
+from bottles.frontend.params import APP_ID
 from bottles.frontend.views import bottle_preferences
 from bottles.frontend.views.bottle_preferences import PreferencesView
 
@@ -44,10 +45,13 @@ def test_steam_runtime_row_explains_availability(monkeypatch, runtimes, sensitiv
         "get_runtimes",
         lambda _category: runtimes,
     )
-    config = BottleConfig()
+    config = BottleConfig(Environment="Gaming")
     manager = Mock()
     manager.update_config.return_value = Result(True, data={"config": config})
-    details = SimpleNamespace(window=SimpleNamespace(manager=manager), queue=object())
+    details = SimpleNamespace(
+        window=SimpleNamespace(manager=manager, settings=Gio.Settings.new(APP_ID)),
+        queue=object(),
+    )
 
     view = PreferencesView(details, config)
 
