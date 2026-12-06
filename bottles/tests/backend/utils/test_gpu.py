@@ -27,6 +27,14 @@ def test_vulkan_detects_nouveau_icds(monkeypatch, tmp_path):
     }
 
 
+def test_vulkan_includes_aarch64_flatpak_icd_dir(monkeypatch):
+    monkeypatch.setenv("FLATPAK_ID", "com.usebottles.bottles.Devel")
+    assert "/usr/lib/aarch64-linux-gnu/GL/vulkan" in VulkanUtils._get_vk_icd_dirs()
+
+    monkeypatch.delenv("FLATPAK_ID", raising=False)
+    assert "/usr/lib/aarch64-linux-gnu/GL/vulkan" not in VulkanUtils._get_vk_icd_dirs()
+
+
 def test_nouveau_detection_uses_sysfs_inside_flatpak(monkeypatch):
     monkeypatch.setattr(
         gpu_module.os.path,
