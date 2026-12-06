@@ -1,0 +1,194 @@
+{
+  "id": "com.usebottles.bottles.Devel",
+  "sdk": "org.gnome.Sdk",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "50",
+  "command": "bottles",
+  "finish-args": [
+    "--allow=devel",
+    "--allow=per-app-dev-shm",
+    "--share=network",
+    "--share=ipc",
+    "--socket=x11",
+    "--socket=wayland",
+    "--socket=pulseaudio",
+    "--device=all",
+    "--filesystem=xdg-data/applications:create",
+    "--filesystem=~/.local/share/umu:create",
+    "--filesystem=xdg-data/Steam/compatibilitytools.d:create",
+    "--filesystem=~/Games/umu:create",
+    "--filesystem=xdg-desktop:create",
+    "--talk-name=org.freedesktop.secrets",
+    "--system-talk-name=org.freedesktop.UDisks2",
+    "--env=LD_LIBRARY_PATH=/usr/lib/extensions/vulkan/gamescope/lib:/app/lib",
+    "--env=PATH=/app/bin:/app/utils/bin:/usr/bin:/usr/lib/extensions/vulkan/MangoHud/bin/:/usr/bin:/usr/lib/extensions/vulkan/OBSVkCapture/bin/:/usr/lib/extensions/vulkan/gamescope/bin/",
+    "--require-version=1.1.2"
+  ],
+  "add-extensions": {
+    "com.valvesoftware.Steam.CompatibilityTool": {
+      "subdirectories": true,
+      "directory": "share/steam/compatibilitytools.d",
+      "version": "stable",
+      "versions": "stable;beta;test",
+      "no-autodownload": true,
+      "autodelete": false
+    },
+    "com.valvesoftware.Steam.Utility": {
+      "subdirectories": true,
+      "directory": "utils",
+      "version": "stable",
+      "versions": "stable;beta;test",
+      "add-ld-path": "lib",
+      "merge-dirs": "bin",
+      "no-autodownload": true,
+      "autodelete": false
+    }
+  },
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.golang"
+  ],
+  "cleanup": [
+    "/include",
+    "/lib/pkgconfig",
+    "/man",
+    "/share/doc",
+    "/share/gir-1.0",
+    "/share/gtk-doc",
+    "/share/man",
+    "/share/pkgconfig",
+    "*.la",
+    "*.a"
+  ],
+  "cleanup-commands": [
+    "mkdir -p /app/utils",
+    "mkdir -p /app/share/steam/compatibilitytools.d",
+    "mkdir -p /app/share/vulkan/implicit_layer.d/"
+  ],
+  "modules": [
+    {
+      "name": "cabextract",
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://www.cabextract.org.uk/cabextract-1.12.tar.gz",
+          "sha256": "8f39ad5f9c076b9c62c67dea4f8649e75dcc16899a2d8122ca32ba68262cb713",
+          "x-checker-data": {
+            "type": "anitya",
+            "project-id": 245,
+            "stable-only": true,
+            "url-template": "https://www.cabextract.org.uk/cabextract-$version.tar.gz"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7zip",
+      "buildsystem": "simple",
+      "subdir": "CPP/7zip/Bundles/Alone2",
+      "build-commands": [
+        "make -j $FLATPAK_BUILDER_N_JOBS -f makefile.gcc",
+        "install -Dm755 ./_o/7zz -t /app/bin",
+        "ln -sf /app/bin/7zz /app/bin/7za",
+        "ln -sf /app/bin/7zz /app/bin/7z"
+      ],
+      "sources": [
+        {
+          "type": "git",
+          "url": "https://github.com/ip7z/7zip.git",
+          "tag": "26.06",
+          "commit": "d3296e39e1f1f92c7b41c0c3848e65640428d42d",
+          "x-checker-data": {
+            "type": "git",
+            "tag-pattern": "^([\\d.]+)$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "winetricks",
+      "no-autogen": true,
+      "make-install-args": [
+        "PREFIX=/app"
+      ],
+      "cleanup": [
+        "/share/applications",
+        "/share/bash-completion",
+        "/share/icons",
+        "/share/metainfo"
+      ],
+      "sources": [
+        {
+          "type": "git",
+          "url": "https://github.com/Winetricks/winetricks.git",
+          "tag": "20260125",
+          "commit": "b76e1ee79ac57d7aceb384f74518fc423265810c",
+          "x-checker-data": {
+            "type": "git",
+            "tag-pattern": "^(\\d+)$"
+          }
+        }
+      ]
+    },
+    {
+      "name": "unixodbc",
+      "sources": [
+        {
+          "type": "archive",
+          "url": "https://www.unixodbc.org/unixODBC-2.3.14.tar.gz",
+          "sha256": "4e2814de3e01fc30b0b9f75e83bb5aba91ab0384ee951286504bb70205524771",
+          "x-checker-data": {
+            "type": "anitya",
+            "project-id": 7344,
+            "stable-only": true,
+            "url-template": "https://www.unixodbc.org/unixODBC-$version.tar.gz"
+          }
+        }
+      ]
+    },
+    {
+      "name": "pcsc-lite",
+      "buildsystem": "meson",
+      "config-opts": [
+        "-Dlibsystemd=false",
+        "-Dpolkit=false",
+        "-Dlibudev=false",
+        "-Dserial=false",
+        "-Dusb=false"
+      ],
+      "cleanup": [
+        "/bin/pcsc-spy",
+        "/lib/systemd",
+        "/lib/sysusers.d",
+        "/sbin",
+        "/share/metainfo"
+      ],
+      "sources": [
+        {
+          "type": "git",
+          "url": "https://github.com/LudovicRousseau/PCSC.git",
+          "tag": "2.5.5",
+          "commit": "ef322f6dd1483e4596fc8fc994a06ade55e7fb8b",
+          "x-checker-data": {
+            "type": "git",
+            "tag-pattern": "^([\\d.]+)$"
+          }
+        }
+      ]
+    },
+    "bottles-deps.json",
+    {
+      "name": "bottles",
+      "builddir": true,
+      "buildsystem": "meson",
+      "config-opts": [
+        "-Dprofile=development"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": ".."
+        }
+      ]
+    }
+  ]
+}
