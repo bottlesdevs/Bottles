@@ -180,6 +180,44 @@ class SteamUtils:
                     logging.warning(f"Failed to link {destination}: {exc}")
 
     @staticmethod
+    def sync_proton_icu(path: str, prefix: str, arch: str) -> None:
+        """Link Proton's ICU DLLs into a Bottles prefix, as Proton's script does.
+
+        Proton's builtin icu.dll forwards its exports to these DLLs, so .NET
+        apps that load ICU fail without them.
+        """
+        icu_directory = os.path.join(
+            SteamUtils.get_dist_directory(path), "lib/wine/icu"
+        )
+        directories = [("x86_64-windows", "system32"), ("i386-windows", "syswow64")]
+        if arch == "win32":
+            directories = [("i386-windows", "system32")]
+
+        for source_dir, destination_dir in directories:
+            source_dir = os.path.join(icu_directory, source_dir)
+            destination_dir = os.path.join(prefix, "drive_c/windows", destination_dir)
+            if not os.path.isdir(source_dir):
+                continue
+
+            for filename in os.listdir(source_dir):
+                if not filename.casefold().endswith(".dll"):
+                    continue
+
+                source = os.path.join(source_dir, filename)
+                destination = os.path.join(destination_dir, filename)
+                try:
+                    if os.path.lexists(destination):
+                        if not os.path.islink(destination):
+                            continue
+                        if os.path.realpath(destination) == os.path.realpath(source):
+                            continue
+                        os.unlink(destination)
+                    os.makedirs(destination_dir, exist_ok=True)
+                    os.symlink(source, destination)
+                except OSError as exc:
+                    logging.warning(f"Failed to link {destination}: {exc}")
+
+    @staticmethod
     def prepare_proton_fsr4(
         path: str, prefix: str, env: dict[str, str], sandbox=None
     ) -> bool:
