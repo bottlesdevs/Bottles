@@ -76,7 +76,7 @@ def _normalize_path_to_windows(bottle_path: str, program_path: str) -> str:
     """
 
     # Already Windows format? (copied from WinePath.is_windows)
-    if ":" in program_path or "\\" in program_path:
+    if "\\" in program_path or re.match(r"""^['"]?[A-Za-z]:""", program_path):
         return program_path
 
     # Convert Unix to Windows - copied from WinePath.to_windows(native=True)

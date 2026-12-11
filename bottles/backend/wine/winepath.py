@@ -9,6 +9,11 @@ from bottles.backend.wine.wineprogram import WineProgram
 
 logging = Logger()
 
+# A drive letter ("C:") at the start of the path, optionally preceded by the
+# quote added by shlex.quote(). A colon anywhere else is not enough: Unix paths
+# going through a drive symlink (e.g. ".../dosdevices/a:/Game.exe") contain one.
+_DRIVE_PREFIX = re.compile(r"""^['"]?[A-Za-z]:""")
+
 
 class WinePath(WineProgram):
     program = "Wine path converter"
@@ -17,7 +22,7 @@ class WinePath(WineProgram):
     @staticmethod
     @lru_cache
     def is_windows(path: str):
-        return ":" in path or "\\" in path
+        return "\\" in path or _DRIVE_PREFIX.match(path) is not None
 
     @staticmethod
     @lru_cache
