@@ -15,6 +15,7 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+import logging
 import os
 import time
 import subprocess
@@ -31,6 +32,8 @@ from bottles.fvs.exceptions import (
     FVSNothingToRestore,
     FVSStateNotFound,
 )
+
+logger = logging.getLogger(__name__)
 
 FVS2_CMD = "fvs2"
 
@@ -197,7 +200,7 @@ class FVSRepo:
             # Prevent auto-init if legacy systems are found
             if os.path.exists(os.path.join(self._repo_path, ".fvs")) or \
                os.path.exists(os.path.join(self._repo_path, "states", "states.yml")):
-                logging.info("Legacy versioning detected, skipping FVS2 auto-init")
+                logger.info("Legacy versioning detected, skipping FVS2 auto-init")
                 return
 
             with self._lock:
