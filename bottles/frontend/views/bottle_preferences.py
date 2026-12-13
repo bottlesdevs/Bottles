@@ -83,6 +83,8 @@ class PreferencesView(Adw.PreferencesPage):
     hide_gaming_settings = GObject.Property(type=bool, default=False)
 
     # region Widgets
+    btn_bottle_template = Gtk.Template.Child()
+    row_bottle_template = Gtk.Template.Child()
     btn_manage_gamescope = Gtk.Template.Child()
     btn_manage_vkbasalt = Gtk.Template.Child()
     btn_manage_lsfg_vk = Gtk.Template.Child()
@@ -176,6 +178,8 @@ class PreferencesView(Adw.PreferencesPage):
         self.manager = details.window.manager
         self.config = config
         self.btn_save_notes.connect("clicked", self.__save_notes)
+        self.btn_bottle_template.connect("clicked", self.__choose_bottle_template)
+        self.__update_bottle_template()
         self.text_notes.get_buffer().connect(
             "changed", lambda *_args: self.btn_save_notes.set_sensitive(True)
         )
@@ -643,11 +647,61 @@ class PreferencesView(Adw.PreferencesPage):
         self.config = result.data["config"]
         self.btn_save_notes.set_sensitive(False)
 
+    def __update_bottle_template(self):
+        templates = {"Application": _("Application"), "Custom": _("Custom"), "Gaming": _("Gaming")}
+        template = templates.get(self.config.Environment)
+        self.row_bottle_template.set_visible(template is not None)
+        self.row_bottle_template.set_subtitle(template or "")
+
+    def __choose_bottle_template(self, _button):
+        dialog = Adw.AlertDialog.new(
+            _("Change Bottle Template"),
+            _(
+                "Install missing template dependencies and change the bottle type. "
+                "Your runner and bottle settings will be kept."
+            ),
+        )
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("application", _("Application"))
+        dialog.add_response("gaming", _("Gaming"))
+        if self.config.Environment != "Custom":
+            dialog.set_response_enabled(self.config.Environment.lower(), False)
+        dialog.set_close_response("cancel")
+        dialog.connect("response", self.__apply_bottle_template)
+        dialog.present(self.window)
+
+    def __apply_bottle_template(self, _dialog, response):
+        if response == "cancel":
+            return
+
+        self.queue.add_task()
+        self.btn_bottle_template.set_sensitive(False)
+
+        @GtkUtils.run_in_main_loop
+        def finished(result, error=None):
+            self.queue.end_task()
+            self.btn_bottle_template.set_sensitive(True)
+            if error or not result or not result.ok:
+                message = str(error) if error else result.message if result is not None else ""
+                self.window.show_toast(message or _("Could not apply the bottle template."))
+                return
+            self.__update_bottle_template()
+            self.__update_gaming_visibility()
+            self.window.show_toast(_("Bottle template updated."))
+
+        RunAsync(
+            self.manager.apply_bottle_template,
+            callback=finished,
+            config=self.config,
+            environment=response,
+        )
+
     def set_config(self, config: BottleConfig):
         if self.config.Name != config.Name or not self.btn_save_notes.get_sensitive():
             self.text_notes.get_buffer().set_text(config.Notes)
             self.btn_save_notes.set_sensitive(False)
         self.config = config
+        self.__update_bottle_template()
         parameters = self.config.Parameters
 
         # temporary lock functions connected to the widgets

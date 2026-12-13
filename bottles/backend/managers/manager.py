@@ -842,6 +842,39 @@ class Manager(metaclass=Singleton):
         )
         return Result(status=True, data={"removed": True})
 
+    def apply_bottle_template(self, config: BottleConfig, environment: str) -> Result:
+        if config.Environment not in ("Application", "Custom", "Gaming"):
+            return Result(False, message=_("This bottle cannot change its template."))
+
+        template = Samples.environments.get(environment.lower())
+        if template is None:
+            return Result(False, message=_("Unknown bottle template."))
+        missing = [
+            name for name in template["Installed_Dependencies"]
+            if name not in config.Installed_Dependencies
+        ]
+        unavailable = [name for name in missing if name not in self.supported_dependencies]
+        if unavailable:
+            return Result(
+                False,
+                message=_("Dependencies are unavailable: {0}").format(", ".join(unavailable)),
+            )
+
+        for name in missing:
+            if name in config.Installed_Dependencies:
+                continue
+            result = self.dependency_manager.install(
+                config, [name, self.supported_dependencies[name]]
+            )
+            if not result.ok:
+                return result
+
+        previous = config.Environment
+        result = self.update_config(config, "Environment", environment.capitalize())
+        if not result.ok:
+            config.Environment = previous
+        return result
+
     def check_runners(self, install_latest: bool = True) -> bool:
         """
         Check for available runners (both system and Bottles) and install
