@@ -251,3 +251,20 @@ def test_repo_lock_is_shared_by_repository_path(tmp_path):
 
     assert first._lock is second._lock
     assert first._lock is not other._lock
+
+
+@pytest.mark.parametrize("legacy_path", [".fvs", "states/states.yml"])
+def test_init_repo_skips_legacy_versioning(tmp_path, monkeypatch, caplog, legacy_path):
+    legacy = tmp_path / legacy_path
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.touch()
+    repo = object.__new__(FVSRepo)
+    repo._repo_path = str(tmp_path)
+    repo._lock = FVSRepo._get_repo_lock(str(tmp_path))
+    monkeypatch.setattr(repo, "_run_cmd", lambda *args, **kwargs: pytest.fail("fvs2 init ran"))
+
+    with caplog.at_level("INFO", logger="bottles.fvs.repo"):
+        repo._init_repo()
+
+    assert "Legacy versioning detected" in caplog.text
+    assert not (tmp_path / ".fvs2").exists()
