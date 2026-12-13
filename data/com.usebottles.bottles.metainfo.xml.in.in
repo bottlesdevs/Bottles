@@ -85,6 +85,20 @@
     <display_length compare="ge">768</display_length>
   </requires>
   <releases>
+    <release version="67.12" date="2026-12-13">
+      <description translate="no">
+        <ul>
+          <li>Build development Flatpaks for ARM64 alongside x86_64</li>
+          <li>Keep bottles with the same name visible and distinguish them by their paths</li>
+          <li>Skip FVS2 initialization for bottles using legacy versioning</li>
+          <li>Launch programs through drive mappings whose Unix paths contain a colon</li>
+          <li>Link Proton's ICU DLLs for .NET programs while preserving existing custom links</li>
+          <li>Expose the Windows user directory to installer scripts as !bottle_userdir</li>
+          <li>Honor Continue Offline during startup</li>
+          <li>Include more interface strings in the translation catalog and link to Weblate from the README</li>
+        </ul>
+      </description>
+    </release>
     <release version="67.11" date="2026-12-06">
       <description translate="no">
         <ul>
