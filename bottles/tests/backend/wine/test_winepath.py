@@ -1,5 +1,7 @@
 import shlex
 
+import pytest
+
 from bottles.backend.models.config import BottleConfig
 from bottles.backend.models.result import Result
 from bottles.backend.wine.winebridge import WineBridge
@@ -96,3 +98,34 @@ def test_winebridge_forwards_launch_context(monkeypatch):
     assert captured["environment"] == {"GAME_MODE": "1"}
     assert captured["cwd"] == r"C:\Games"
     assert captured["sandbox_override"] == "off"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\Program Files\Example\example.exe",
+        "C:/Program Files/Example/example.exe",
+        r"'A:\Some Game\Launcher.exe'",
+        "c:",
+        r"\\server\share\example.exe",
+    ],
+)
+def test_is_windows_detects_windows_paths(path):
+    assert WinePath.is_windows(path)
+    assert not WinePath.is_unix(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/tmp/example.exe",
+        "/home/user/bottle/dosdevices/a:/Game/Launcher.exe",
+        "/home/user/bottle/dosdevices/c:/Game/Launcher.exe",
+        "/mnt/disk/a:b/Launcher.exe",
+        "/tmp/with:colon.exe",
+    ],
+)
+def test_is_unix_accepts_colons_inside_unix_paths(path):
+    # A drive symlink such as dosdevices/a: puts a colon in a Unix path.
+    assert WinePath.is_unix(path)
+    assert not WinePath.is_windows(path)

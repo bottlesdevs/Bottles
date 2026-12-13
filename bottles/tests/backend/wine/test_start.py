@@ -234,3 +234,18 @@ def test_wine_program_keeps_the_exit_status_of_the_last_launch(monkeypatch):
     program.launch()
 
     assert program.returncode == 67
+
+
+def test_start_uses_unix_switch_for_path_through_drive_symlink(monkeypatch):
+    captured = {}
+
+    def fake_launch(self, **kwargs):
+        captured.update(kwargs)
+        return Result(True)
+
+    monkeypatch.setattr(Start, "launch", fake_launch)
+
+    path = "/bottles/Test/dosdevices/a:/Game/Launcher.exe"
+    Start(_make_config()).run(file=path, terminal=False)
+
+    assert captured["args"][0] == f"/wait /unix {path}"
