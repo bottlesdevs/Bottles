@@ -828,3 +828,18 @@ def test_installer_does_not_stop_after_failed_step(mocker):
 
     assert result.ok is False
     server.assert_not_called()
+
+
+def test_run_script_uses_the_imported_wine_profile(tmp_path):
+    users = tmp_path / "drive_c" / "users"
+    profile = users / "Steam User"
+    profile.mkdir(parents=True)
+    (users / "Public").mkdir()
+    config = BottleConfig(Path=str(tmp_path), Custom_Path=True)
+
+    result = InstallerManager._InstallerManager__step_run_script(
+        config, {"script": 'test -d "!bottle_userdir" && touch "!bottle_userdir/installed"'}
+    )
+
+    assert result.ok
+    assert (profile / "installed").is_file()

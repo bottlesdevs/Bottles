@@ -1263,7 +1263,7 @@ class Manager(metaclass=Singleton):
         if config is None:
             return []
 
-        cache_key = config.Name
+        cache_key = ManagerUtils.get_bottle_path(config)
         if not force_update and cache_key in self._programs_cache:
             return self._programs_cache[cache_key]
 
@@ -1745,7 +1745,7 @@ class Manager(metaclass=Singleton):
         config.Update_Date = str(datetime.now())
 
         if scope == "External_Programs":
-            self._programs_cache.pop(config.Name, None)
+            self._programs_cache.pop(bottle_path, None)
 
         if config.Environment == "Steam":
             self.steam_manager.update_bottle(config)

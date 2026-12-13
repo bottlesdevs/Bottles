@@ -805,7 +805,7 @@ def test_get_programs_can_refresh_cached_results(monkeypatch):
 
     cached = [{"name": "Cached program"}]
     manager = object.__new__(Manager)
-    manager._programs_cache = {"Test": cached}
+    manager._programs_cache = {"/bottle": cached}
     manager.settings = Settings()
     config = BottleConfig(Name="Test")
 
@@ -905,3 +905,23 @@ def test_finished_signal_cleans_up_in_memory_sessions(mocker, session_id, finish
         manager.playtime_finish.assert_called_once_with(session_id, status="success", ended_at=5)
     else:
         manager.playtime_finish.assert_not_called()
+
+
+def test_check_bottles_keeps_duplicate_names(monkeypatch, tmp_path):
+    for directory in ("Game", "Game_backup", "Game_old"):
+        path = tmp_path / directory
+        path.mkdir()
+        assert BottleConfig(Name="Game", Path=directory).dump(path / "bottle.yml").ok
+
+    manager = object.__new__(Manager)
+    manager.runners_available = []
+    manager.settings = GSettingsStub()
+    manager.is_cli = True
+    monkeypatch.setattr(manager_module.Paths, "bottles", str(tmp_path))
+
+    manager.check_bottles(silent=True)
+
+    assert {config.Path for config in manager.local_bottles.values()} == {
+        "Game", "Game_backup", "Game_old"
+    }
+    assert manager.local_bottles["Game"].Path == "Game_old"

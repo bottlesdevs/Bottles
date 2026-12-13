@@ -527,3 +527,21 @@ def test_sync_proton_fonts_retargets_links_after_a_runner_change(tmp_path):
     assert (prefix / "drive_c/windows/Fonts/tahoma.ttf").resolve() == (
         tmp_path / "new/files/share/wine/fonts/tahoma.ttf"
     )
+
+
+def test_sync_proton_icu_preserves_custom_symlinks(tmp_path: Path) -> None:
+    runner = tmp_path / "proton"
+    icu = runner / "files/lib/wine/icu/x86_64-windows"
+    icu.mkdir(parents=True)
+    (icu / "icuuc68.dll").write_bytes(b"runner")
+    prefix = tmp_path / "prefix"
+    system32 = prefix / "drive_c/windows/system32"
+    system32.mkdir(parents=True)
+    custom = tmp_path / "custom.dll"
+    custom.write_bytes(b"custom")
+    link = system32 / "icuuc68.dll"
+    link.symlink_to(custom)
+
+    SteamUtils.sync_proton_icu(str(runner), str(prefix), "win64")
+
+    assert link.resolve() == custom
