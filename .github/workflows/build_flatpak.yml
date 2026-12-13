@@ -143,8 +143,11 @@ jobs:
                 export LD_LIBRARY_PATH="$runner_dir/lib:$runner_dir/lib64:$runner_dir/lib/wine/aarch64-unix:$LD_LIBRARY_PATH"
                 export FEX_APP_CONFIG="$runner_dir/share/fex-emu/Config.json"
                 export FEX_APP_CONFIG_LOCATION="$runner_dir/share/fex-emu"
-                ldd "$runner_dir/bin/wine" | tee /tmp/soda-ldd.log
-                ! grep -F "not found" /tmp/soda-ldd.log
+                libraries="$(ldd "$runner_dir/bin/wine")"
+                printf "%s\n" "$libraries"
+                case "$libraries" in
+                  *"not found"*) exit 1 ;;
+                esac
                 timeout 120 "$runner_dir/bin/wine" wineboot -u
                 native="$(timeout 30 "$runner_dir/bin/wine" cmd /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
                 x64="$(timeout 30 "$runner_dir/bin/wine" "$runner_dir/lib/wine/x86_64-windows/cmd.exe" /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
