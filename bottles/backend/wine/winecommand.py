@@ -571,6 +571,7 @@ class WineCommand:
             proton_path = runner_path
             SteamUtils.sync_proton_vkd3d(runner_path, bottle, arch)
             SteamUtils.sync_proton_fonts(runner_path, bottle)
+            SteamUtils.sync_proton_icu(runner_path, bottle, arch)
             runner_path = SteamUtils.get_dist_directory(runner_path)
 
         # Clean some env variables which can cause trouble
