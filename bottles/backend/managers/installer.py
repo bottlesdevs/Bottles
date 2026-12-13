@@ -538,6 +538,19 @@ class InstallerManager:
         }
         preventions = {"bottle.yml": "Bottle configuration cannot be modified."}
         script = step.get("script")
+        environment = os.environ.copy()
+        if "!bottle_userdir" in script:
+            bottle_path = placeholders["!bottle_path"]
+            try:
+                profile = WineUtils.get_user_dir(bottle_path)
+            except Exception as error:
+                message = f"Cannot resolve the Wine user directory: {error}"
+                logging.error(message)
+                return Result(False, message=message)
+            environment["BOTTLES_INSTALLER_USERDIR"] = os.path.join(
+                bottle_path, "drive_c", "users", profile
+            )
+            placeholders["!bottle_userdir"] = "$BOTTLES_INSTALLER_USERDIR"
 
         for key, value in placeholders.items():
             script = script.replace(key, value)
@@ -551,8 +564,8 @@ class InstallerManager:
 
         logging.info("Executing installer script…")
         process = subprocess.Popen(
-            f"bash -c '{script}'",
-            shell=True,
+            ["bash", "-c", script],
+            env=environment,
             cwd=ManagerUtils.get_bottle_path(config),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
