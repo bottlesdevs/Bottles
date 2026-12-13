@@ -35,6 +35,8 @@
 
 Refer to the [Contributing](CONTRIBUTING.md) page.
 
+Help translate Bottles on [Weblate](https://hosted.weblate.org/projects/bottles/bottles/). Select your language to see its translation progress and suggest a translation. You can contribute without writing code.
+
 ## Building
 
 ⚠️ Be sure to backup all your data before testing experimental builds of Bottles!
