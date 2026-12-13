@@ -16,6 +16,7 @@
 #
 
 from datetime import datetime
+from collections import Counter
 from gettext import gettext as _
 from gettext import ngettext
 
@@ -276,8 +277,11 @@ class BottleView(Adw.Bin):
         configured_order = self.window.settings.get_strv("bottle-order")
         configs = _ordered_bottles(list(local_bottles.values()), configured_order)
 
+        names = Counter(config.Name for config in configs)
         for config in configs:
             _entry = BottlesBottleRow(self.window, config, self.__reorder_bottle)
+            if names[config.Name] > 1:
+                _entry.set_subtitle(ManagerUtils.get_bottle_path(config))
             self.__bottles[config.Path] = _entry
 
             if config.Environment != "Steam":

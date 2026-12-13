@@ -1445,6 +1445,7 @@ class Manager(metaclass=Singleton):
         # unmounted drive), so the user can be told instead of them silently
         # vanishing from the list
         unavailable = []
+        duplicates = []
 
         def process_bottle(bottle):
             _name = bottle
@@ -1567,6 +1568,8 @@ class Manager(metaclass=Singleton):
 
             if not self.reconcile_d7vk(config):
                 logging.warning(f"Could not reconcile D7VK for bottle {_name}.")
+            if config.Name in self.local_bottles:
+                duplicates.append(self.local_bottles[config.Name])
             self.local_bottles[config.Name] = config
 
             try:
@@ -1664,7 +1667,27 @@ class Manager(metaclass=Singleton):
             and not self.is_cli
         ):
             self.steam_manager.update_bottles()
-            self.local_bottles.update(self.steam_manager.list_prefixes())
+            for name, config in self.steam_manager.list_prefixes().items():
+                if name in self.local_bottles:
+                    duplicates.append(config)
+                else:
+                    self.local_bottles[name] = config
+
+        for config in duplicates:
+            label = f"{config.Name} ({ManagerUtils.get_bottle_path(config)})"
+            key = label
+            index = 2
+            while key in self.local_bottles:
+                key = f"{label} [{index}]"
+                index += 1
+            self.local_bottles[key] = config
+
+    def replace_loaded_bottle(self, config: BottleConfig, updated: BottleConfig):
+        prefix = ManagerUtils.get_bottle_path(config)
+        for key, current in self.local_bottles.items():
+            if ManagerUtils.get_bottle_path(current) == prefix:
+                self.local_bottles[key] = updated
+                break
 
     # Update parameters in bottle config
     def update_config(
@@ -2808,8 +2831,7 @@ class Manager(metaclass=Singleton):
         config.Parameters.dxvk = candidate.Parameters.dxvk
         config.Parameters.vkd3d = candidate.Parameters.vkd3d
         config.Update_Date = candidate.Update_Date
-        if config.Name in self.local_bottles:
-            self.local_bottles[config.Name] = config
+        self.replace_loaded_bottle(config, config)
         if config.Environment == "Steam":
             self.steam_manager.update_bottle(config)
         RegistryRuleManager.apply_rules(config, trigger="components")
@@ -2860,8 +2882,7 @@ class Manager(metaclass=Singleton):
         config.D7VK = candidate.D7VK
         config.Parameters.d7vk = candidate.Parameters.d7vk
         config.Update_Date = candidate.Update_Date
-        if candidate.Name in self.local_bottles:
-            self.local_bottles[candidate.Name] = config
+        self.replace_loaded_bottle(candidate, config)
         if config.Environment == "Steam":
             self.steam_manager.update_bottle(config)
         RegistryRuleManager.apply_rules(config, trigger="components")
