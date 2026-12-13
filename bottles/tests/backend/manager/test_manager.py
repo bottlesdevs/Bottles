@@ -925,3 +925,26 @@ def test_check_bottles_keeps_duplicate_names(monkeypatch, tmp_path):
         "Game", "Game_backup", "Game_old"
     }
     assert manager.local_bottles["Game"].Path == "Game_old"
+
+
+def test_apply_bottle_template_preserves_settings_and_installed_dependencies(mocker):
+    manager = object.__new__(Manager)
+    manager.supported_dependencies = {
+        name: {} for name in manager_module.Samples.environments["application"]["Installed_Dependencies"]
+    }
+    manager.dependency_manager = mocker.Mock()
+    manager.dependency_manager.install.return_value = Result(True)
+    manager.update_config = mocker.Mock(return_value=Result(True))
+    config = BottleConfig(
+        Environment="Custom", Runner="custom-runner", Installed_Dependencies=["mono"]
+    )
+    settings = config.Parameters.copy()
+
+    assert manager.apply_bottle_template(config, "application").ok
+
+    assert config.Runner == "custom-runner"
+    assert config.Parameters == settings
+    assert [call.args[1][0] for call in manager.dependency_manager.install.call_args_list] == [
+        name for name in manager.supported_dependencies if name != "mono"
+    ]
+    manager.update_config.assert_called_once_with(config, "Environment", "Application")
