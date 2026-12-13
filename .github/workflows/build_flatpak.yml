@@ -149,12 +149,14 @@ jobs:
                   *"not found"*) exit 1 ;;
                 esac
                 timeout 120 "$runner_dir/bin/wine" wineboot -u
-                native="$(timeout 30 "$runner_dir/bin/wine" cmd /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
-                x64="$(timeout 30 "$runner_dir/bin/wine" "$runner_dir/lib/wine/x86_64-windows/cmd.exe" /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
-                x86="$(timeout 30 "$runner_dir/bin/wine" "$runner_dir/lib/wine/i386-windows/cmd.exe" /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
-                test "$native" = ARM64
-                test "$x64" = AMD64
-                test "$x86" = x86
+                check_arch() {
+                  output="$(timeout 30 "$runner_dir/bin/wine" "$1" /c echo "%PROCESSOR_ARCHITECTURE%")"
+                  arch="$(printf "%s\n" "$output" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
+                  test "$arch" = "$2"
+                }
+                check_arch cmd ARM64
+                check_arch "$runner_dir/lib/wine/x86_64-windows/cmd.exe" AMD64
+                check_arch "$runner_dir/lib/wine/i386-windows/cmd.exe" x86
                 "$runner_dir/bin/wineserver" -k
               '
             ;;
