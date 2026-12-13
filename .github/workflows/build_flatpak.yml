@@ -5,10 +5,22 @@ on:
 name: Build Flatpak
 jobs:
   flatpak:
-    name: "build-packages"
-    runs-on: ubuntu-24.04
+    name: "build-packages (${{ matrix.arch }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            container: bilelmoussaoui/flatpak-github-actions:gnome-47
+            manifest: build-aux/com.usebottles.bottles.Devel.json
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            container: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
+            manifest: build-aux/com.usebottles.bottles.Devel.aarch64.json
+    runs-on: ${{ matrix.runner }}
     container:
-      image: bilelmoussaoui/flatpak-github-actions:gnome-47
+      image: ${{ matrix.container }}
       options: --privileged
     steps:
     - uses: actions/checkout@v7.0.1
@@ -18,21 +30,14 @@ jobs:
         df -h "$GITHUB_WORKSPACE"
     - uses: bilelmoussaoui/flatpak-github-actions/flatpak-builder@v6
       with:
+        arch: ${{ matrix.arch }}
         bundle: bottles.flatpak
-        manifest-path: build-aux/com.usebottles.bottles.Devel.json
-        cache-key: flatpak-builder-x86_64-${{ github.sha }}
-    - name: Test multiarch runtime
+        manifest-path: ${{ matrix.manifest }}
+        cache-key: flatpak-builder-${{ matrix.arch }}-${{ github.sha }}
+    - name: Test runtime
+      env:
+        ARCH: ${{ matrix.arch }}
       run: |
-        curl -fL https://deb.debian.org/debian/pool/main/g/gstreamer1.0/gstreamer1.0-tools_1.26.2-2_i386.deb -o /tmp/gstreamer-tools-i386.deb
-        echo 'cca853f66856ec889891e3d509786c3fd7169469a5c92c7751851e53b2b9fa3c  /tmp/gstreamer-tools-i386.deb' | sha256sum -c -
-        mkdir /tmp/gstreamer-tools-i386
-        cd /tmp/gstreamer-tools-i386
-        ar x /tmp/gstreamer-tools-i386.deb data.tar.xz
-        tar -xf data.tar.xz
-        curl -fL https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz -o /tmp/soda.tar.xz
-        echo '14633fabd180d308d2c1ebcb84a16f36d0484dded5809c64f8a7c93e654d7296  /tmp/soda.tar.xz' | sha256sum -c -
-        mkdir /tmp/soda
-        tar -xJf /tmp/soda.tar.xz -C /tmp/soda
         flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
         install_ref() {
           attempts=0
@@ -42,48 +47,112 @@ jobs:
             sleep $((attempts * 5))
           done
         }
-        install_ref org.freedesktop.Platform.Compat.i386//25.08
-        install_ref org.freedesktop.Platform.codecs_extra.i386//25.08-extra
+        case "$ARCH" in
+          x86_64)
+            curl -fL https://deb.debian.org/debian/pool/main/g/gstreamer1.0/gstreamer1.0-tools_1.26.2-2_i386.deb -o /tmp/gstreamer-tools-i386.deb
+            echo 'cca853f66856ec889891e3d509786c3fd7169469a5c92c7751851e53b2b9fa3c  /tmp/gstreamer-tools-i386.deb' | sha256sum -c -
+            mkdir /tmp/gstreamer-tools-i386
+            (
+              cd /tmp/gstreamer-tools-i386
+              ar x /tmp/gstreamer-tools-i386.deb data.tar.xz
+              tar -xf data.tar.xz
+            )
+            curl -fL https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz -o /tmp/soda.tar.xz
+            echo '14633fabd180d308d2c1ebcb84a16f36d0484dded5809c64f8a7c93e654d7296  /tmp/soda.tar.xz' | sha256sum -c -
+            install_ref org.freedesktop.Platform.Compat.i386//25.08
+            install_ref org.freedesktop.Platform.codecs_extra.i386//25.08-extra
+            ;;
+          aarch64)
+            curl -fL https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-aarch64.tar.xz -o /tmp/soda.tar.xz
+            echo 'c277585a98989ea05c8f76f0f6f907ee718c7f5a90e222f302eaff8aa5fe50c1  /tmp/soda.tar.xz' | sha256sum -c -
+            ;;
+        esac
+        mkdir -p /tmp/soda
+        tar -xJf /tmp/soda.tar.xz -C /tmp/soda
         flatpak install --user --noninteractive "$GITHUB_WORKSPACE/bottles.flatpak"
         xvfb-run -a flatpak run --user --command=bottles com.usebottles.bottles.Devel --help
+        flatpak run --user --command=bottles-cli com.usebottles.bottles.Devel --version
         flatpak run --user --command=sh com.usebottles.bottles.Devel -ec '
-          grep -Fx /app/lib32 /app/etc/ld.so.conf
-          grep -Fx /app/lib/i386-linux-gnu/codecs-extra/lib /app/etc/ld.so.conf
-          grep -Fx /app/lib/i386-linux-gnu /app/etc/ld.so.conf
-          test -r /app/lib/i386-linux-gnu/libc.so.6
-          test -d /app/lib/i386-linux-gnu/dri/intel-vaapi-driver
-          test -d /app/i386/nvidia-vaapi-driver
           test -r /app/share/bottles/bottles/backend/managers/eagletracing.py
           test -r /app/share/bottles/bottles/backend/identity.py
           python3 -c "from gi.repository import Gio; resource = Gio.Resource.load(\"/app/share/bottles/bottles.gresource\"); ui = resource.lookup_data(\"/com/usebottles/bottles/details-preferences.ui\", Gio.ResourceLookupFlags.NONE).get_data(); assert b\"switch_eagle_tracing\" in ui"
+          python3 -c "from requests.adapters import SOCKSProxyManager; SOCKSProxyManager(\"socks5h://127.0.0.1:9\")"
+          command -v cabextract
+          command -v 7z
+          command -v umu-run
+          command -v fvs2
+          command -v magick
+          command -v vmtouch
+          command -v vulkaninfo
+          command -v xdpyinfo
           gst-inspect-1.0 avdec_wmv3
         '
-        if flatpak info --user com.usebottles.bottles.Devel.Debug; then
-          flatpak uninstall --user --noninteractive com.usebottles.bottles.Devel.Debug
-        fi
-        install_ref org.freedesktop.Platform.GL32.Debug.default//25.08
-        flatpak run --user --command=sh com.usebottles.bottles.Devel -ec '
-          test -d /app/lib/GL32.Debug/default
-          test -n "$(find /app/lib/GL32.Debug/default -type f -print -quit)"
-        '
-        flatpak run --user \
-          --filesystem=/tmp/soda:ro \
-          --command=sh \
-          com.usebottles.bottles.Devel -ec '
-            export WINEDEBUG=-all
-            export WINEPREFIX=/tmp/soda-prefix
-            runner=/tmp/soda/soda-11.0-10-x86_64/bin/wine
-            wineserver=/tmp/soda/soda-11.0-10-x86_64/bin/wineserver
-            timeout 120 "$runner" wineboot -u
-            timeout 30 "$runner" "$WINEPREFIX/drive_c/windows/system32/cmd.exe" /c exit
-            timeout 30 "$runner" "$WINEPREFIX/drive_c/windows/syswow64/cmd.exe" /c exit
-            "$wineserver" -k
-          '
-        flatpak run --user \
-          --filesystem=/tmp/gstreamer-tools-i386:ro \
-          --command=/tmp/gstreamer-tools-i386/usr/bin/gst-inspect-1.0 \
-          com.usebottles.bottles.Devel avdec_wmv3
-        flatpak run --user \
-          --filesystem=/tmp/gstreamer-tools-i386:ro \
-          --command=/tmp/gstreamer-tools-i386/usr/bin/gst-inspect-1.0 \
-          com.usebottles.bottles.Devel avdec_wmapro
+        case "$ARCH" in
+          x86_64)
+            flatpak run --user --command=sh com.usebottles.bottles.Devel -ec '
+              grep -Fx /app/lib32 /app/etc/ld.so.conf
+              grep -Fx /app/lib/i386-linux-gnu/codecs-extra/lib /app/etc/ld.so.conf
+              grep -Fx /app/lib/i386-linux-gnu /app/etc/ld.so.conf
+              test -r /app/lib/i386-linux-gnu/libc.so.6
+              test -d /app/lib/i386-linux-gnu/dri/intel-vaapi-driver
+              test -d /app/i386/nvidia-vaapi-driver
+            '
+            if flatpak info --user com.usebottles.bottles.Devel.Debug; then
+              flatpak uninstall --user --noninteractive com.usebottles.bottles.Devel.Debug
+            fi
+            install_ref org.freedesktop.Platform.GL32.Debug.default//25.08
+            flatpak run --user --command=sh com.usebottles.bottles.Devel -ec '
+              test -d /app/lib/GL32.Debug/default
+              test -n "$(find /app/lib/GL32.Debug/default -type f -print -quit)"
+            '
+            flatpak run --user \
+              --filesystem=/tmp/soda:ro \
+              --command=sh \
+              com.usebottles.bottles.Devel -ec '
+                export WINEDEBUG=-all
+                export WINEPREFIX=/tmp/soda-prefix
+                runner=/tmp/soda/soda-11.0-10-x86_64/bin/wine
+                wineserver=/tmp/soda/soda-11.0-10-x86_64/bin/wineserver
+                timeout 120 "$runner" wineboot -u
+                timeout 30 "$runner" "$WINEPREFIX/drive_c/windows/system32/cmd.exe" /c exit
+                timeout 30 "$runner" "$WINEPREFIX/drive_c/windows/syswow64/cmd.exe" /c exit
+                "$wineserver" -k
+              '
+            flatpak run --user \
+              --filesystem=/tmp/gstreamer-tools-i386:ro \
+              --command=/tmp/gstreamer-tools-i386/usr/bin/gst-inspect-1.0 \
+              com.usebottles.bottles.Devel avdec_wmv3
+            flatpak run --user \
+              --filesystem=/tmp/gstreamer-tools-i386:ro \
+              --command=/tmp/gstreamer-tools-i386/usr/bin/gst-inspect-1.0 \
+              com.usebottles.bottles.Devel avdec_wmapro
+            ;;
+          aarch64)
+            flatpak run --user --command=sh com.usebottles.bottles.Devel -ec '
+              test -e /app/lib/libpcsclite.so.1
+              test -e /usr/lib/aarch64-linux-gnu/libxkbregistry.so.0
+            '
+            xvfb-run -a flatpak run --user \
+              --filesystem=/tmp/soda:ro \
+              --command=sh \
+              com.usebottles.bottles.Devel -ec '
+                export WINEDEBUG=-all
+                export WINEARCH=win64
+                export WINEPREFIX=/tmp/soda-prefix
+                runner_dir=/tmp/soda/soda-11.0-10-aarch64
+                export LD_LIBRARY_PATH="$runner_dir/lib:$runner_dir/lib64:$runner_dir/lib/wine/aarch64-unix:$LD_LIBRARY_PATH"
+                export FEX_APP_CONFIG="$runner_dir/share/fex-emu/Config.json"
+                export FEX_APP_CONFIG_LOCATION="$runner_dir/share/fex-emu"
+                ldd "$runner_dir/bin/wine" | tee /tmp/soda-ldd.log
+                ! grep -F "not found" /tmp/soda-ldd.log
+                timeout 120 "$runner_dir/bin/wine" wineboot -u
+                native="$(timeout 30 "$runner_dir/bin/wine" cmd /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
+                x64="$(timeout 30 "$runner_dir/bin/wine" "$runner_dir/lib/wine/x86_64-windows/cmd.exe" /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
+                x86="$(timeout 30 "$runner_dir/bin/wine" "$runner_dir/lib/wine/i386-windows/cmd.exe" /c echo "%PROCESSOR_ARCHITECTURE%" | tr -d "\r" | grep -E "^(ARM64|AMD64|x86)$" | tail -1)"
+                test "$native" = ARM64
+                test "$x64" = AMD64
+                test "$x86" = x86
+                "$runner_dir/bin/wineserver" -k
+              '
+            ;;
+        esac

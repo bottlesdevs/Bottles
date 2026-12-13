@@ -10,7 +10,7 @@ on:
 
 env:
   PR_BRANCH: pr/ci-manifest/${{ github.ref_name }}
-  FEDC_ARGS: --update --require-important-update --commit-only --never-fork "bottles-repository/build-aux/com.usebottles.bottles.Devel.json"
+  FEDC_ARGS: --update --require-important-update --commit-only --never-fork
   UPDATE_PYTHON: false
 
 jobs:
@@ -37,7 +37,7 @@ jobs:
           git config user.name "github-actions[bot]"
           pur -r requirements.txt
           pur -r requirements.dev.txt
-          req2flatpak --requirements-file requirements.txt --yaml --target-platforms 313-x86_64 -o build-aux/pypi-deps.yaml
+          req2flatpak --requirements-file requirements.txt --yaml --target-platforms 313-x86_64 313-aarch64 -o build-aux/pypi-deps.yaml
           git diff ${{ github.ref_name }} --exit-code requirements.txt requirements.dev.txt build-aux/pypi-deps.yaml
           updated=$?
           if [ $updated -ne 0 ]; then
@@ -52,7 +52,8 @@ jobs:
           echo "FEDC_ARGS=$remove_important_update_only" >> $GITHUB_ENV
           echo "UPDATE_PYTHON=true" >> $GITHUB_ENV
 
-      - uses: docker://ghcr.io/flathub/flatpak-external-data-checker:latest
+      - name: Check x86_64 manifest
+        uses: docker://ghcr.io/flathub/flatpak-external-data-checker:latest
         env:
           GIT_AUTHOR_NAME: github-actions[bot]
           GIT_COMMITTER_NAME: github-actions[bot]
@@ -61,7 +62,32 @@ jobs:
           EMAIL: github-actions[bot]@users.noreply.github.com
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: ${{ env.FEDC_ARGS }}
+          args: ${{ env.FEDC_ARGS }} "bottles-repository/build-aux/com.usebottles.bottles.Devel.json"
+
+      - name: Prepare aarch64 manifest arguments
+        working-directory: "bottles-repository"
+        run: |
+          args='${{ env.FEDC_ARGS }}'
+          if ! git diff --quiet ${{ github.ref_name }} -- \
+            build-aux/com.usebottles.bottles.Devel.json \
+            build-aux/bottles-deps.json \
+            build-aux/fvs2.yaml \
+            build-aux/umu-launcher.yaml; then
+            args=$(sed 's/--require-important-update//g' <<< "$args")
+          fi
+          echo "FEDC_AARCH64_ARGS=$args" >> "$GITHUB_ENV"
+
+      - name: Check aarch64 manifest
+        uses: docker://ghcr.io/flathub/flatpak-external-data-checker:latest
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_EMAIL: github-actions[bot]@users.noreply.github.com
+          EMAIL: github-actions[bot]@users.noreply.github.com
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ env.FEDC_AARCH64_ARGS }} "bottles-repository/build-aux/com.usebottles.bottles.Devel.aarch64.json"
 
       - name: Create PR if necessary
         working-directory: "bottles-repository"
@@ -69,7 +95,12 @@ jobs:
         run: |
           git checkout -B ${{ env.PR_BRANCH }}
           git push -f --set-upstream origin ${{ env.PR_BRANCH }}
-          git diff ${{ github.ref_name }} --exit-code build-aux/com.usebottles.bottles.Devel.json
+          git diff ${{ github.ref_name }} --exit-code \
+            build-aux/com.usebottles.bottles.Devel.json \
+            build-aux/com.usebottles.bottles.Devel.aarch64.json \
+            build-aux/bottles-deps.json \
+            build-aux/fvs2.yaml \
+            build-aux/umu-launcher.yaml
           updated=$?
           if [ $updated -ne 0 ] || [ "${{ env.UPDATE_PYTHON }}" = true ]; then
             gh pr create --title ":robot:: Update manifest (important)" --body ":wrench: One or more modules marked as 'important' have been updated." --head ${{ env.PR_BRANCH }} --base ${{ github.ref_name }}

@@ -6,6 +6,8 @@
 
 ```bash
 flatpak-builder --install --user --force-clean ./.flatpak-builder/out ./build-aux/com.usebottles.bottles.Devel.json
+# Or on arm64 (aarch64):
+flatpak-builder --install --user --force-clean ./.flatpak-builder/out ./build-aux/com.usebottles.bottles.Devel.aarch64.json
 ```
 
 #### Run

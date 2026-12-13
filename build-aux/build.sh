@@ -3,7 +3,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-MANIFEST="$SCRIPT_DIR/com.usebottles.bottles.Devel.json"
+ARCH="$(uname -m)"
+case "$ARCH" in
+    x86_64) MANIFEST="$SCRIPT_DIR/com.usebottles.bottles.Devel.json" ;;
+    aarch64) MANIFEST="$SCRIPT_DIR/com.usebottles.bottles.Devel.aarch64.json" ;;
+    *)
+        echo "Unsupported architecture: $ARCH" >&2
+        exit 1
+        ;;
+esac
 BUILD_DIR="$PROJECT_DIR/build-dir"
 APP_ID="com.usebottles.bottles.Devel"
 

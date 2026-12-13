@@ -24,25 +24,36 @@ from glob import glob
 
 
 class VulkanUtils:
-    __vk_icd_dirs = [
-        "/usr/share/vulkan",
-        "/etc/vulkan",
-        "/usr/local/share/vulkan",
-        "/usr/local/etc/vulkan",
-    ]
-    if "FLATPAK_ID" in os.environ:
-        __vk_icd_dirs += [
-            "/usr/lib/x86_64-linux-gnu/GL/vulkan",
-            "/usr/lib/i386-linux-gnu/GL/vulkan",
+    __vk_icd_dirs = None
+
+    @staticmethod
+    def _get_vk_icd_dirs():
+        dirs = [
+            "/usr/share/vulkan",
+            "/etc/vulkan",
+            "/usr/local/share/vulkan",
+            "/usr/local/etc/vulkan",
         ]
+        if "FLATPAK_ID" in os.environ:
+            dirs += [
+                "/usr/lib/x86_64-linux-gnu/GL/vulkan",
+                "/usr/lib/aarch64-linux-gnu/GL/vulkan",
+                "/usr/lib/i386-linux-gnu/GL/vulkan",
+            ]
+        return dirs
 
     def __init__(self):
         self.loaders = self.__get_vk_icd_loaders()
 
     def __get_vk_icd_loaders(self):
         loaders = {"nvidia": [], "nouveau": [], "amd": [], "intel": []}
+        vk_icd_dirs = (
+            self._get_vk_icd_dirs()
+            if self.__vk_icd_dirs is None
+            else self.__vk_icd_dirs
+        )
 
-        for _dir in self.__vk_icd_dirs:
+        for _dir in vk_icd_dirs:
             _files = glob(f"{_dir}/icd.d/*.json", recursive=True)
 
             for file in _files:
