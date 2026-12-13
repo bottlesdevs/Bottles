@@ -168,6 +168,8 @@ jobs:
                 bottles/tests/backend/manager/test_manager.py::test_finished_signal_cleans_up_in_memory_sessions \
                 bottles/tests/backend/manager/test_manager.py::test_prefix_creation_reports_wineboot_failure_before_waiting \
                 bottles/tests/backend/manager/test_manager.py::test_custom_prefix_without_placeholder_uses_its_current_config \
+                bottles/tests/backend/manager/test_manager.py::test_check_bottles_keeps_duplicate_names \
+                bottles/tests/backend/manager/test_manager.py::test_apply_bottle_template_preserves_settings_and_installed_dependencies \
                 bottles/tests/backend/manager/test_manager.py::test_loaded_prefix_keeps_user_files_after_account_change \
                 bottles/tests/backend/manager/test_manager.py::test_full_backup_import_preserves_files_for_another_account \
                 bottles/tests/backend/utils/test_manager.py \

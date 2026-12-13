@@ -681,8 +681,11 @@ class PreferencesView(Adw.PreferencesPage):
         def finished(result, error=None):
             self.queue.end_task()
             self.btn_bottle_template.set_sensitive(True)
-            if error or not result or not result.ok:
-                message = str(error) if error else result.message if result is not None else ""
+            if error:
+                self.window.show_toast(str(error))
+                return
+            if result is None or not result.ok:
+                message = result.message if result is not None else ""
                 self.window.show_toast(message or _("Could not apply the bottle template."))
                 return
             self.__update_bottle_template()

@@ -13,6 +13,7 @@ from bottles.backend.managers.data import DataManager, UserDataKeys
 from bottles.backend.managers.manager import Manager
 from bottles.backend.managers.steam import SteamManager
 from bottles.backend.models.config import BottleConfig
+from bottles.backend.models.result import Result
 from bottles.backend.utils.connection import ConnectionUtils
 from bottles.backend.utils.gsettings_stub import GSettingsStub
 from bottles.backend.utils.manager import ManagerUtils
