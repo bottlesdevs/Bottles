@@ -95,7 +95,7 @@ class ConnectionUtils:
             try:
                 c.perform()
             except pycurl.error as error:
-                if error.args[0] not in (
+                if not self.do_check_connection or error.args[0] not in (
                     pycurl.E_COULDNT_RESOLVE_HOST,
                     pycurl.E_COULDNT_CONNECT,
                     pycurl.E_OPERATION_TIMEDOUT,
@@ -120,7 +120,7 @@ class ConnectionUtils:
                 if not self.do_check_connection:
                     break
                 try:
-                    if self.__ping(url):
+                    if self.__ping(url) and self.do_check_connection:
                         online = True
                         break
                 except Exception:

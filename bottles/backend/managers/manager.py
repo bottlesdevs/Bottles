@@ -140,6 +140,7 @@ class Manager(metaclass=Singleton):
         g_settings: Any = None,
         check_connection: bool = True,
         is_cli: bool = False,
+        connection: ConnectionUtils | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -153,7 +154,7 @@ class Manager(metaclass=Singleton):
         # component catalog empty and made bottle creation fail when nothing was
         # cached locally. Honor the actual force-offline setting instead, so the
         # CLI can fetch and install components just like the GUI.
-        self.utils_conn = ConnectionUtils(
+        self.utils_conn = connection if connection is not None else ConnectionUtils(
             force_offline=self.settings.get_boolean("force-offline")
         )
         self.data_mgr = DataManager()
@@ -175,7 +176,9 @@ class Manager(metaclass=Singleton):
         self._umu_installation: Optional[UmuInstallation] = None
         self._umu_probe_complete = False
         self.umu_error = ""
-        _offline = True
+        _offline = not (
+            connection is not None and connection.do_check_connection and connection.status
+        )
 
         if check_connection and not self.utils_conn.force_offline:
             _offline = not self.utils_conn.check_connection()

@@ -470,12 +470,11 @@ class BottlesWindow(Adw.ApplicationWindow):
                     Signals.RepositoryFetched, self.page_loading.add_fetched
                 )
 
-            # do not redo connection if aborted connection
-            mng = Manager(
+            return Manager(
                 g_settings=self.settings,
-                check_connection=self.utils_conn.aborted_connections == 0,
+                check_connection=False,
+                connection=self.utils_conn,
             )
-            return mng
 
         self.show_loading_view()
         RunAsync(get_manager, callback=set_manager)
