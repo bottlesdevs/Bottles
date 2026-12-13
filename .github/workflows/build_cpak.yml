@@ -129,17 +129,17 @@ jobs:
               mkdir -p /app/share/bottles
               ln -s /usr/share/bottles/bottles.gresource /app/share/bottles/bottles.gresource
               cd /tests
-              export PYTHONDONTWRITEBYTECODE=1 GSETTINGS_BACKEND=memory
+              export PYTHONDONTWRITEBYTECODE=1
               export TMPDIR="$HOME/artifacts/bottles-identity-ci"
               mkdir -p "$TMPDIR"
               export TMP="$TMPDIR" TEMP="$TMPDIR"
               command -v dbus-run-session
               xvfb-run -a /usr/bin/bottles-real --help
               if test "$FULL_TEST_SUITE" = true; then
-                xvfb-run -a timeout 900 python3 -m pytest -q -ra --junitxml=/results/pytest.xml --import-mode=importlib bottles/tests
+                GSETTINGS_BACKEND=memory xvfb-run -a timeout 900 python3 -m pytest -q -ra --junitxml=/results/pytest.xml --import-mode=importlib bottles/tests
                 xvfb-run -a dbus-run-session -- timeout 600 python3 build-aux/cpak/test-startup.py
               else
-              xvfb-run -a python3 -m pytest -q \
+              GSETTINGS_BACKEND=memory xvfb-run -a python3 -m pytest -q \
                 bottles/tests/backend/test_downloader.py \
                 bottles/tests/backend/manager/test_component.py \
                 bottles/tests/backend/test_identity.py \
