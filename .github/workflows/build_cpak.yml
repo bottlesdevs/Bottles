@@ -129,7 +129,7 @@ jobs:
               mkdir -p /app/share/bottles
               ln -s /usr/share/bottles/bottles.gresource /app/share/bottles/bottles.gresource
               cd /tests
-              export PYTHONDONTWRITEBYTECODE=1
+              export PYTHONDONTWRITEBYTECODE=1 GSETTINGS_BACKEND=memory
               export TMPDIR="$HOME/artifacts/bottles-identity-ci"
               mkdir -p "$TMPDIR"
               export TMP="$TMPDIR" TEMP="$TMPDIR"
