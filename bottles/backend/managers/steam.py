@@ -229,6 +229,11 @@ class SteamManager:
             elif proton_path.endswith("/dist"):
                 proton_path = proton_path.removesuffix("/dist")
 
+            if proton_path.startswith(
+                "/run/parent/app/share/steam/compatibilitytools.d/"
+            ):
+                proton_path = proton_path.removeprefix("/run/parent")
+
             if not SteamUtils.is_proton(proton_path):
                 logging.error(f"{proton_path} is not a valid Steam Proton path")
                 return None
