@@ -22,12 +22,13 @@ from gi.repository import Adw, Gio, Gtk
 from bottles.backend.managers.manager import Manager
 from bottles.backend.models.config import BottleConfig
 from bottles.frontend.params import APP_ID
+from bottles.frontend.utils.sandbox_guard import guard_sandbox_launch
 
 
 class BottleEntry(Adw.ActionRow):
     def __init__(self, config: BottleConfig):
         super().__init__()
-        self.bottle = config.Name
+        self.config = config
         self.set_title(config.Name)
 
 
@@ -44,6 +45,7 @@ class BottlePickerDialog(Adw.ApplicationWindow):
     btn_select = Gtk.Template.Child()
     list_bottles = Gtk.Template.Child()
     btn_open = Gtk.Template.Child()
+    toasts = Gtk.Template.Child()
 
     # endregion
 
@@ -68,18 +70,33 @@ class BottlePickerDialog(Adw.ApplicationWindow):
 
     def __select(self, *_args):
         row = self.list_bottles.get_selected_row()
-        if row:
+        if not row:
+            return
+
+        executable = self.arg_exe
+        if executable.startswith("file://"):
+            executable = Gio.File.new_for_uri(
+                executable
+            ).get_path() or executable.removeprefix("file://")
+
+        def launch(sandbox_override, exec_path):
+            command = [
+                "bottles-cli",
+                "run",
+                "-b",
+                f'"{row.config.Name}"',
+                "-e",
+                f'"{exec_path}"',
+            ]
+            if sandbox_override == "off":
+                command.append("--no-sandbox")
             self.destroy()
-            subprocess.Popen(
-                [
-                    "bottles-cli",
-                    "run",
-                    "-b",
-                    f'"{row.bottle}"',
-                    "-e",
-                    f'"{self.arg_exe}"',
-                ]
-            )
+            subprocess.Popen(command)
+
+        guard_sandbox_launch(self, row.config, executable, launch)
+
+    def show_toast(self, message):
+        self.toasts.add_toast(Adw.Toast.new(message))
 
     def __open(self, *_args):
         self.destroy()

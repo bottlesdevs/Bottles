@@ -169,7 +169,7 @@ def guard_sandbox_launch(parent, config, exec_path, on_launch):
         ),
         group=opt_off,
     )
-    opt_off.set_active(True)
+    opt_copy.set_active(True)
     dialog.set_extra_child(box)
 
     dialog.add_response("cancel", _("Cancel"))

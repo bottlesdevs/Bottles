@@ -248,3 +248,54 @@ def test_show_local_uri_handles_real_launcher_failure(monkeypatch):
     finally:
         GLib.source_remove(timer)
     assert len(messages) == 1
+
+
+@pytest.mark.parametrize("uri", [False, True])
+@pytest.mark.parametrize("override,flags", [(None, []), ("off", ["--no-sandbox"])])
+def test_bottle_picker_launches_through_the_sandbox_guard(monkeypatch, uri, override, flags):
+    from bottles.frontend.windows import bottlepicker
+
+    portal_path = "/run/user/1000/doc/document-id/My Game.exe"
+    launched_path = "/bottle/.bottles_staged/My Game.exe"
+    config = SimpleNamespace(Name="Bottle")
+    guarded = []
+    commands = []
+
+    def guard(_parent, bottle, path, on_launch):
+        guarded.append((bottle, path))
+        on_launch(override, launched_path)
+
+    monkeypatch.setattr(bottlepicker, "guard_sandbox_launch", guard)
+    monkeypatch.setattr(bottlepicker.subprocess, "Popen", commands.append)
+    picker = SimpleNamespace(
+        arg_exe="file://" + portal_path.replace(" ", "%20") if uri else portal_path,
+        list_bottles=SimpleNamespace(
+            get_selected_row=lambda: SimpleNamespace(config=config)
+        ),
+        destroy=lambda: None,
+    )
+
+    bottlepicker.BottlePickerDialog._BottlePickerDialog__select(picker)
+
+    assert guarded == [(config, portal_path)]
+    assert commands == [
+        ["bottles-cli", "run", "-b", '"Bottle"', "-e", f'"{launched_path}"', *flags]
+    ]
+
+
+def test_bottle_picker_stays_open_when_the_launch_is_cancelled(monkeypatch):
+    from bottles.frontend.windows import bottlepicker
+
+    monkeypatch.setattr(bottlepicker, "guard_sandbox_launch", lambda *_args: None)
+    destroyed = []
+    picker = SimpleNamespace(
+        arg_exe="/run/user/1000/doc/document-id/Game.exe",
+        list_bottles=SimpleNamespace(
+            get_selected_row=lambda: SimpleNamespace(config=SimpleNamespace(Name="Bottle"))
+        ),
+        destroy=lambda: destroyed.append(True),
+    )
+
+    bottlepicker.BottlePickerDialog._BottlePickerDialog__select(picker)
+
+    assert destroyed == []

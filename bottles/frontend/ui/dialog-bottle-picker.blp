@@ -6,40 +6,42 @@ template $BottlePickerDialog: Adw.ApplicationWindow {
   default-width: 450;
   default-height: 450;
 
-  Box {
-    orientation: vertical;
+  Adw.ToastOverlay toasts {
+    Box {
+      orientation: vertical;
 
-    Adw.HeaderBar {
-      show-end-title-buttons: false;
+      Adw.HeaderBar {
+        show-end-title-buttons: false;
 
-      [start]
-      Button btn_cancel {
-        label: _("Cancel");
+        [start]
+        Button btn_cancel {
+          label: _("Cancel");
+        }
+
+        [end]
+        Button btn_select {
+          label: _("Select");
+
+          styles [
+            "suggested-action",
+          ]
+        }
       }
 
-      [end]
-      Button btn_select {
-        label: _("Select");
+      ScrolledWindow {
+        hexpand: true;
+        vexpand: true;
 
-        styles [
-          "suggested-action",
-        ]
+        ListBox list_bottles {}
       }
-    }
 
-    ScrolledWindow {
-      hexpand: true;
-      vexpand: true;
-
-      ListBox list_bottles {}
-    }
-
-    Button btn_open {
-      label: _("Create New Bottle");
-      margin-top: 6;
-      margin-start: 6;
-      margin-bottom: 6;
-      margin-end: 6;
+      Button btn_open {
+        label: _("Create New Bottle");
+        margin-top: 6;
+        margin-start: 6;
+        margin-bottom: 6;
+        margin-end: 6;
+      }
     }
   }
 }
