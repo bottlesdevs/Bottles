@@ -48,6 +48,9 @@ from bottles.backend.wine.winepath import WinePath
 
 logging = Logger()
 
+FONTS_KEY = "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"
+FONT_REPLACEMENTS_KEY = "HKEY_CURRENT_USER\\Software\\Wine\\Fonts\\Replacements"
+
 
 # Non-zero exit codes that still mean the installer did its job: 1638 (another
 # version is already installed), 1641, 3010 and 3011 (done, restart needed).
@@ -1092,7 +1095,7 @@ class DependencyManager:
         """Register a font in the registry."""
         reg = Reg(config)
         reg.add(
-            key="HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts",
+            key=FONTS_KEY,
             value=step.get("name"),
             data=step.get("file"),
         )
@@ -1111,7 +1114,7 @@ class DependencyManager:
 
         regs = [
             RegItem(
-                key="HKEY_CURRENT_USER\\Software\\Wine\\Fonts\\Replacements",
+                key=FONT_REPLACEMENTS_KEY,
                 value=r,
                 value_type="",
                 data=target_font,
@@ -1120,6 +1123,75 @@ class DependencyManager:
         ]
         reg.bulk_add(regs)
         return True
+
+    @staticmethod
+    def __get_font_registry(manifest: dict) -> list[tuple[str, str]]:
+        """List the registry values written by a font manifest."""
+        values = []
+        for step in manifest.get("Steps", []):
+            if step["action"] == "register_font":
+                values.append((FONTS_KEY, step["name"]))
+            elif step["action"] == "replace_font":
+                values += [(FONT_REPLACEMENTS_KEY, name) for name in step["replace"]]
+            elif step["action"] == "set_register_key":
+                values.append((step["key"], step["value"]))
+        return values
+
+    def remove_fonts(self, config: BottleConfig, name: str) -> Result:
+        """Remove the fonts installed by a dependency, or by a set of them."""
+        manifest = self.get_dependency(name)
+        if not manifest:
+            return Result(False, message=f"Cannot find manifest for {name}.")
+
+        removed = [name] + [
+            font
+            for font in manifest.get("Dependencies") or []
+            if font in config.Installed_Dependencies
+        ]
+        manifests = [manifest]
+        for font in removed[1:]:
+            manifests.append(self.get_dependency(font))
+            if not manifests[-1]:
+                return Result(False, message=f"Cannot find manifest for {font}.")
+
+        shared = set()
+        for other in config.Installed_Dependencies:
+            metadata = self.__manager.supported_dependencies.get(other, {})
+            if other not in removed and metadata.get("Category") == "Fonts":
+                shared.update(self.__get_font_registry(self.get_dependency(other) or {}))
+
+        values = {
+            value
+            for font_manifest in manifests
+            for value in self.__get_font_registry(font_manifest)
+            if value not in shared
+        }
+        if values:
+            result = Reg(config).bulk_add(
+                [
+                    RegItem(key=key, value=value, value_type="", data=None)
+                    for key, value in sorted(values)
+                ]
+            )
+            if not result.ok:
+                return Result(False, message=f"Failed to unregister {name}.")
+
+        font_path = os.path.join(
+            ManagerUtils.get_bottle_path(config), "drive_c", "windows", "Fonts"
+        )
+        for font_manifest in manifests:
+            for step in font_manifest.get("Steps", []):
+                if step["action"] not in ("install_cab_fonts", "install_fonts"):
+                    continue
+                for font in step["fonts"]:
+                    try:
+                        os.unlink(os.path.join(font_path, font))
+                    except FileNotFoundError:
+                        pass
+                    except OSError as error:
+                        return Result(False, message=str(error))
+
+        return Result(True, data=removed)
 
     @staticmethod
     def __step_set_windows(config: BottleConfig, step: dict):

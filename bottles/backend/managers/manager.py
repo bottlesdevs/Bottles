@@ -807,13 +807,20 @@ class Manager(metaclass=Singleton):
         saved = config.Uninstallers.get(dependency)
         names = Uninstaller.get_dependency_names(saved, metadata)
         recorded = bool(Uninstaller.get_names(saved))
-        if not names:
+        removed = [dependency]
+        if not names and Uninstaller.can_remove_dependency(saved, metadata):
+            result = self.dependency_manager.remove_fonts(config, dependency)
+            if not result.ok:
+                return result
+            removed = result.data
+        elif not names:
             return Result(
                 status=False,
                 message=f"No uninstaller is available for {dependency}.",
             )
 
         uninstaller = Uninstaller(config)
+        missing = []
         for name in names:
             result = (
                 uninstaller.from_name(name)
@@ -821,25 +828,33 @@ class Manager(metaclass=Singleton):
                 else uninstaller.from_name(name, require_exact=True)
             )
             if not result.ok:
+                if isinstance(result.data, dict) and result.data.get("missing"):
+                    missing.append(result)
+                    continue
                 return Result(
                     False,
                     message=result.message or f"Failed to uninstall {name}.",
                 )
+        if missing and len(missing) == len(names):
+            return Result(False, message=missing[0].message)
 
         # remove dependency from bottle configuration
-        if dependency in config.Installed_Dependencies:
-            config.Installed_Dependencies.remove(dependency)
+        for name in removed:
+            if name in config.Installed_Dependencies:
+                config.Installed_Dependencies.remove(name)
 
         self.update_config(
             config, key="Installed_Dependencies", value=config.Installed_Dependencies
         )
-        self.update_config(
-            config,
-            key=dependency,
-            value=None,
-            scope="Uninstallers",
-            remove=True,
-        )
+        for name in removed:
+            if name in config.Uninstallers:
+                self.update_config(
+                    config,
+                    key=name,
+                    value=None,
+                    scope="Uninstallers",
+                    remove=True,
+                )
         return Result(status=True, data={"removed": True})
 
     def apply_bottle_template(self, config: BottleConfig, environment: str) -> Result:

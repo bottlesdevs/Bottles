@@ -30,6 +30,12 @@ class Uninstaller(WineProgram):
             metadata.get("Uninstallers", metadata.get("Uninstaller"))
         )
 
+    @classmethod
+    def can_remove_dependency(cls, saved, metadata):
+        return metadata.get("Category") == "Fonts" or bool(
+            cls.get_dependency_names(saved, metadata)
+        )
+
     def get_uuid(self, name: Optional[str] = None, *, exact: bool = False):
         res = self.launch(args="--list 2>&1", communicate=True, action_name="get_uuid")
 
@@ -63,7 +69,11 @@ class Uninstaller(WineProgram):
             return res
         if not res.has_data:
             if require_exact:
-                return Result(False, message=f"No installed program matches {name}.")
+                return Result(
+                    False,
+                    data={"missing": True},
+                    message=f"No installed program matches {name}.",
+                )
             """
             No UUID found, at this point it is safe to assume that the
             program is not installed

@@ -138,7 +138,8 @@ def test_installed_dependency_actions_use_recorded_uninstaller(uninstaller):
 
 
 @pytest.mark.parametrize("uninstaller", (None, False, "NO_UNINSTALLER"))
-def test_installed_dependency_without_uninstaller_cannot_be_removed(uninstaller):
+@pytest.mark.parametrize("category,removable", (("Fonts", True), ("Essentials", False)))
+def test_installed_dependency_without_uninstaller(uninstaller, category, removable):
     window = _make_window(online=True, cache_calls=[])
     uninstallers = {} if uninstaller is None else {"arial32": uninstaller}
     config = BottleConfig(
@@ -150,12 +151,12 @@ def test_installed_dependency_without_uninstaller_cannot_be_removed(uninstaller)
     entry = DependencyEntry(
         window=window,
         config=config,
-        dependency=("arial32", MANIFEST),
+        dependency=("arial32", MANIFEST | {"Category": category}),
     )
 
     assert entry.btn_reinstall.get_visible()
-    assert not entry.btn_remove.get_visible()
-    assert entry.label_no_uninstaller.get_visible()
+    assert entry.btn_remove.get_visible() is removable
+    assert entry.label_no_uninstaller.get_visible() is not removable
 
 
 @pytest.mark.parametrize(

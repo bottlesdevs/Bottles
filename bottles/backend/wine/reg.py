@@ -23,7 +23,7 @@ class RegItem:
     key: str
     value: str
     value_type: str
-    data: str
+    data: Optional[str]
 
 
 class Reg(WineProgram):
@@ -48,7 +48,9 @@ class Reg(WineProgram):
         for key, items in mapping.items():
             file_content += reg_key_header % key
             for item in items:
-                if item.value_type:
+                if item.data is None:
+                    file_content += '"%s"=-\n' % item.value
+                elif item.value_type:
                     file_content += reg_item_fmt % (
                         item.value,
                         item.value_type,
@@ -75,6 +77,7 @@ class Reg(WineProgram):
             action_name="bulk_add",
         )
         logging.info(res.data)
+        return res
 
     def add(self, key: str, value: str, data: str, value_type: Optional[str] = None):
         config = self.config

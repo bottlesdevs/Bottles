@@ -104,9 +104,9 @@ class DependencyEntry(Adw.ActionRow):
             self.btn_install.set_visible(False)
             self.btn_reinstall.set_visible(True)
             uninstaller = self.config.Uninstallers.get(dependency[0])
-            names = Uninstaller.get_dependency_names(uninstaller, dependency[1])
-            self.btn_remove.set_visible(bool(names))
-            self.label_no_uninstaller.set_visible(not names)
+            removable = Uninstaller.can_remove_dependency(uninstaller, dependency[1])
+            self.btn_remove.set_visible(removable)
+            self.label_no_uninstaller.set_visible(not removable)
 
         cached_by_arch = dependency[1].get("Cached", {})
         cached = (
@@ -222,7 +222,9 @@ class DependencyEntry(Adw.ActionRow):
         if success:
             if self.config.Parameters.versioning_automatic:
                 self.window.page_details.view_versioning.update()
-            uninstaller = result.data.get("uninstaller")
+            uninstaller = result.data.get(
+                "uninstaller"
+            ) or Uninstaller.can_remove_dependency(None, self.dependency[1])
             removed = result.data.get("removed") or False
             if removed:
                 self.window.show_toast(
