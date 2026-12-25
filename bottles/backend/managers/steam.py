@@ -229,6 +229,11 @@ class SteamManager:
             elif proton_path.endswith("/dist"):
                 proton_path = proton_path.removesuffix("/dist")
 
+            if proton_path.startswith(
+                "/run/parent/app/share/steam/compatibilitytools.d/"
+            ):
+                proton_path = proton_path.removeprefix("/run/parent")
+
             if not SteamUtils.is_proton(proton_path):
                 logging.error(f"{proton_path} is not a valid Steam Proton path")
                 return None
@@ -490,6 +495,8 @@ class SteamManager:
             _conf.Path = os.path.join(_path, "pfx")
             _conf.Runner = os.path.basename(_runner_path)
             _conf.RunnerPath = _runner_path
+            if _runner_path.startswith("/app/share/steam/compatibilitytools.d/"):
+                _conf.Parameters.use_steam_runtime = True
             _conf.WorkingDir = os.path.join(_conf.get("Path", ""), "drive_c")
             _conf.Creation_Date = _creation_date
             _conf.Update_Date = datetime.fromtimestamp(last_updated).strftime(
