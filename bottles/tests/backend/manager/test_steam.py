@@ -7,10 +7,12 @@ import pytest
 
 from bottles.backend.globals import Paths
 from bottles.backend.managers import steam as steam_module
+from bottles.backend.managers.runtime import RuntimeManager
 from bottles.backend.managers.steam import SteamManager
 from bottles.backend.models.config import BottleConfig
 from bottles.backend.utils import vdf
 from bottles.backend.utils.steam import SteamUtils
+from bottles.backend.wine.winecommand import WineCommand
 
 
 def _write_vdf(path, data):
@@ -438,3 +440,43 @@ def test_malformed_shortcuts_file_is_ignored(tmp_path):
     manager.userdata_path = str(tmp_path / "userdata")
 
     assert manager.list_shortcuts() == {}
+
+
+def test_flatpak_proton_path_is_resolved_outside_the_runtime(tmp_path, monkeypatch):
+    runner_path = "/app/share/steam/compatibilitytools.d/GE-Proton"
+    (tmp_path / "config_info").write_text(
+        "\n".join(["GE-Proton", f"/run/parent{runner_path}/files/share/fonts/"] + [""] * 10)
+    )
+    monkeypatch.setattr(SteamUtils, "is_proton", lambda path: path == runner_path)
+    SteamManager.get_runner_path.cache_clear()
+
+    assert SteamManager.get_runner_path(str(tmp_path)) == runner_path
+
+
+@pytest.mark.parametrize("runtime,runner,expected", [
+    ("sniper", "/app/share/steam/compatibilitytools.d/GE-Proton/files/bin/wine",
+     "/run/parent/app/share/steam/compatibilitytools.d/GE-Proton/files/bin/wine"),
+    ("sniper", "/home/user/Proton/files/bin/wine", "/home/user/Proton/files/bin/wine"),
+    ("scout", "/app/share/steam/compatibilitytools.d/GE-Proton/files/bin/wine",
+     "/app/share/steam/compatibilitytools.d/GE-Proton/files/bin/wine"),
+])
+def test_steam_runtime_reaches_flatpak_proton(tmp_path, monkeypatch, runtime, runner, expected):
+    entry_point = tmp_path / "_v2-entry-point"
+    monkeypatch.setattr(
+        RuntimeManager,
+        "get_runtimes",
+        lambda _name: {runtime: {"name": runtime, "entry_point": str(entry_point)}},
+    )
+    config = BottleConfig(Name="Game")
+    config.Parameters.use_steam_runtime = True
+    command = WineCommand.__new__(WineCommand)
+    command.config = config
+    command.runner = runner
+    command.runner_runtime = runtime
+    command.cwd = str(tmp_path)
+    command.arguments = ""
+    command.gamescope_activated = False
+    command.minimal = True
+
+    separator = "" if runtime == "scout" else "-- "
+    assert command.get_cmd("game.exe") == f"{entry_point} {separator}{expected} game.exe"
