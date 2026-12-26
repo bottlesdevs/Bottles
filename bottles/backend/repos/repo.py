@@ -1,4 +1,5 @@
 import os
+import time
 from hashlib import sha256
 
 # repo.py
@@ -22,6 +23,7 @@ from io import BytesIO
 
 import pycurl
 
+from bottles.backend.downloader import TRANSIENT_HTTP_ERRORS
 from bottles.backend.globals import Paths
 from bottles.backend.logger import Logger
 from bottles.backend.state import EventManager, Events
@@ -77,15 +79,22 @@ class Repo:
             return self.__read_cache(cache_path) or {}
 
         try:
-            buffer = BytesIO()
+            return self.__parse_catalog(self.__fetch(index))
+        except (pycurl.error, yaml.YAMLError):
+            logging.error(f"Cannot fetch {self.name} repository index.")
+            return self.__read_cache(cache_path) or {}
 
+    @staticmethod
+    def __fetch(url: str) -> bytes:
+        for attempt in range(3):
+            buffer = BytesIO()
             c = pycurl.Curl()
             try:
                 _proxy = os.environ.get("http_proxy") or os.environ.get("https_proxy")
 
                 if _proxy:
                     c.setopt(pycurl.PROXY, _proxy)
-                c.setopt(c.URL, index)
+                c.setopt(c.URL, url)
                 c.setopt(c.FOLLOWLOCATION, True)
                 c.setopt(c.FAILONERROR, True)
                 c.setopt(c.WRITEDATA, buffer)
@@ -93,13 +102,18 @@ class Repo:
                 c.setopt(pycurl.CONNECTTIMEOUT, 10)
                 c.setopt(pycurl.TIMEOUT, 30)
                 c.perform()
+                return buffer.getvalue()
+            except pycurl.error as error:
+                if (
+                    attempt == 2
+                    or error.args[0] != pycurl.E_HTTP_RETURNED_ERROR
+                    or c.getinfo(pycurl.RESPONSE_CODE) not in TRANSIENT_HTTP_ERRORS
+                ):
+                    raise
             finally:
                 c.close()
-
-            return self.__parse_catalog(buffer.getvalue())
-        except (pycurl.error, yaml.YAMLError):
-            logging.error(f"Cannot fetch {self.name} repository index.")
-            return self.__read_cache(cache_path) or {}
+            logging.warning(f"Server busy, retrying ({attempt + 2}/3): {url}")
+            time.sleep(attempt + 1)
 
     def __parse_catalog(self, data: bytes) -> dict:
         cache_path = self.__get_cache_path("catalog.yml")
@@ -126,26 +140,7 @@ class Repo:
             return self.__read_cache(cache_path, plain=plain) or False
 
         try:
-            buffer = BytesIO()
-
-            c = pycurl.Curl()
-            try:
-                _proxy = os.environ.get("http_proxy") or os.environ.get("https_proxy")
-
-                if _proxy:
-                    c.setopt(pycurl.PROXY, _proxy)
-                c.setopt(c.URL, url)
-                c.setopt(c.FOLLOWLOCATION, True)
-                c.setopt(c.FAILONERROR, True)
-                c.setopt(c.WRITEDATA, buffer)
-                c.setopt(pycurl.USERAGENT,f"Bottles/{APP_VERSION}")
-                c.setopt(pycurl.CONNECTTIMEOUT, 10)
-                c.setopt(pycurl.TIMEOUT, 30)
-                c.perform()
-            finally:
-                c.close()
-
-            res = buffer.getvalue()
+            res = self.__fetch(url)
             manifest = yaml.load(res)
             if not isinstance(manifest, dict):
                 logging.error(f"Invalid manifest returned by {self.name} repository.")

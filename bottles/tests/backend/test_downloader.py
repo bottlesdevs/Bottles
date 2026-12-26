@@ -1,3 +1,4 @@
+from io import BytesIO
 from threading import Event
 from types import SimpleNamespace
 
@@ -223,6 +224,26 @@ def test_download_does_not_retry_http_or_certificate_errors(tmp_path, monkeypatc
     assert calls == [True]
     assert destination.read_bytes() == b"Previous dependency"
     assert not destination.with_suffix(".exe.part").exists()
+
+
+@pytest.mark.parametrize("status, attempts", [(503, 3), (429, 3), (404, 1)])
+def test_download_retries_only_transient_http_errors(tmp_path, monkeypatch, status, attempts):
+    calls = []
+
+    def get(*_args, **_kwargs):
+        calls.append(True)
+        response = requests.Response()
+        response.status_code = status
+        response.raw = BytesIO()
+        return response
+
+    monkeypatch.setattr(downloader_module.requests, "get", get)
+    monkeypatch.setattr(downloader_module.time, "sleep", lambda _seconds: None)
+    destination = tmp_path / "dependency.exe"
+
+    assert not Downloader("https://example.test/dependency.exe", str(destination)).download().ok
+    assert len(calls) == attempts
+    assert not destination.exists()
 
 
 def test_cancel_during_retry_delay_prevents_another_request(tmp_path, monkeypatch):

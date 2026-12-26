@@ -32,6 +32,8 @@ from bottles.backend.utils.file import FileUtils
 
 logging = Logger()
 
+TRANSIENT_HTTP_ERRORS = (408, 429, 500, 502, 503, 504)
+
 
 class DownloadCancelled(Exception):
     """Raised when a download operation is cancelled."""
@@ -141,7 +143,11 @@ class Downloader:
                     requests.exceptions.Timeout,
                     requests.exceptions.ConnectionError,
                     requests.exceptions.ChunkedEncodingError,
-                ))},
+                )) or (
+                    isinstance(error, requests.exceptions.HTTPError)
+                    and error.response is not None
+                    and error.response.status_code in TRANSIENT_HTTP_ERRORS
+                )},
             )
         finally:
             if response is not None:

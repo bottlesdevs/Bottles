@@ -12,7 +12,8 @@ def repository_server(monkeypatch, tmp_path):
     monkeypatch.delenv("http_proxy", raising=False)
     monkeypatch.delenv("https_proxy", raising=False)
     monkeypatch.setenv("NO_PROXY", "*")
-    response = {"status": 200, "body": b"office:\n  Name: Office\n"}
+    monkeypatch.setattr("bottles.backend.repos.repo.time.sleep", lambda _seconds: None)
+    response = {"status": 200, "body": b"office:\n  Name: Office\n", "failures": [], "requests": 0}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -21,6 +22,10 @@ def repository_server(monkeypatch, tmp_path):
                 self.send_header("Location", "/index.yml")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+                return
+            response["requests"] += 1
+            if response["failures"]:
+                self.send_error(response["failures"].pop(0))
                 return
             self.send_response(response["status"])
             self.send_header("Content-Length", str(len(response["body"])))
@@ -104,3 +109,23 @@ def test_repository_recovers_after_http_failure(repository_server):
     assert repository.get_manifest(f"{repository.url}/office.yml") == {
         "office": {"Name": "Office"}
     }
+
+
+@pytest.mark.parametrize("resource", ["catalog", "manifest"])
+@pytest.mark.parametrize(
+    "failures, requests, recovered",
+    [([503], 2, True), ([429, 502], 3, True), ([503, 503, 503], 3, False), ([404], 1, False)],
+)
+def test_repository_retries_only_transient_http_errors(
+    repository_server, resource, failures, requests, recovered
+):
+    repository, response = repository_server
+    response["failures"] = list(failures)
+
+    if resource == "catalog":
+        result = repository.refresh()
+    else:
+        result = repository.get_manifest(f"{repository.url}/office.yml")
+
+    assert bool(result) is recovered
+    assert response["requests"] == requests
