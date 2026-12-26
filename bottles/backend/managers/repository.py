@@ -38,7 +38,7 @@ class RepositoryManager:
     __repositories = {
         "components": {
             "sources": (
-                "https://raw.githubusercontent.com/bottlesdevs/components/8a54abc6923d79eacb311a53c454190ea8637482/",
+                "https://raw.githubusercontent.com/bottlesdevs/components/fb73c58be27c59e1d0af053498fc3cc7da045662/",
                 "https://proxy.usebottles.com/repo/components/",
             ),
             "index": "",
@@ -54,7 +54,7 @@ class RepositoryManager:
         },
         "installers": {
             "sources": (
-                "https://raw.githubusercontent.com/bottlesdevs/programs/bc436869a2dd9780decb07694aa0a5020ebb546d/",
+                "https://raw.githubusercontent.com/bottlesdevs/programs/95317f6489af95d941e90dd6015094b0b4c1d177/",
                 "https://proxy.usebottles.com/repo/programs/",
             ),
             "index": "",
