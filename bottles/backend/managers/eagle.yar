@@ -941,6 +941,7 @@ rule Stealer_CryptoWallet_Theft {
         $w3 = "Electrum\\wallets" nocase
         $w4 = "Ethereum\\keystore" nocase
         $w5 = "Atomic\\Local Storage" nocase
+        $w6 = "Nano\\wallets.ldb" nocase
         $e1 = "api.telegram.org/bot" nocase
         $e2 = "discord.com/api/webhooks" nocase
         $e3 = "gofile.io" nocase
