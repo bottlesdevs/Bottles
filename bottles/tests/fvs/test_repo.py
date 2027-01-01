@@ -268,3 +268,173 @@ def test_init_repo_skips_legacy_versioning(tmp_path, monkeypatch, caplog, legacy
 
     assert "Legacy versioning detected" in caplog.text
     assert not (tmp_path / ".fvs2").exists()
+
+
+DIRTY_CHECK = ["fvs2", "status", "--check-dirty"]
+
+
+class Fvs2Process:
+    def __init__(self, fvs2, args, stdout="", hold=False):
+        self.fvs2 = fvs2
+        self.args = args
+        self.output = stdout
+        self.stdout = self
+        self.returncode = None
+        self.terminated = False
+        self.exited = Event()
+        if not hold:
+            self.exited.set()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def readline(self):
+        return ""
+
+    def poll(self):
+        if self.returncode is None and self.exited.is_set():
+            self.returncode = -15 if self.terminated else 0
+        return self.returncode
+
+    def communicate(self, input=None, timeout=None):
+        assert self.exited.wait(5)
+        self.poll()
+        return ("" if self.terminated else self.output, "")
+
+    def terminate(self):
+        if self.exited.is_set():
+            return
+        self.terminated = True
+        self.fvs2.commands.append("terminate " + " ".join(self.args[1:]))
+        self.exited.set()
+
+    kill = terminate
+
+
+class Fvs2:
+    """Replace the fvs2 binary and record each command it receives."""
+
+    def __init__(self):
+        self.commands = []
+        self.dirty_checks = []
+        self.dirty_check_started = Event()
+        self.hold_dirty_check = False
+        self.dirty_output = "dirty=true\nchanged_files=3\n"
+
+    def __call__(self, args, **_kwargs):
+        self.commands.append(" ".join(args[1:]))
+        if args != DIRTY_CHECK:
+            return Fvs2Process(self, args)
+        process = Fvs2Process(
+            self, args, stdout=self.dirty_output, hold=self.hold_dirty_check
+        )
+        self.dirty_checks.append(process)
+        self.dirty_check_started.set()
+        return process
+
+    def running_dirty_checks(self):
+        return [check for check in self.dirty_checks if not check.exited.is_set()]
+
+
+@pytest.fixture
+def fvs2(monkeypatch):
+    fake = Fvs2()
+    monkeypatch.setattr(subprocess, "Popen", fake)
+    yield fake
+    for check in fake.dirty_checks:
+        check.exited.set()
+
+
+def start_held_dirty_check(tmp_path, fvs2):
+    make_repo(tmp_path)
+    repo = FVSRepo(str(tmp_path))
+    fvs2.commands.clear()
+    fvs2.hold_dirty_check = True
+    thread = Thread(target=repo.check_dirty, daemon=True)
+    thread.start()
+    assert fvs2.dirty_check_started.wait(1)
+    fvs2.hold_dirty_check = False
+    return repo, thread
+
+
+def finish(target):
+    thread = Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(2)
+    return not thread.is_alive()
+
+
+def test_check_dirty_reads_status(tmp_path, fvs2):
+    make_repo(tmp_path)
+    repo = FVSRepo(str(tmp_path))
+    fvs2.commands.clear()
+
+    repo.check_dirty()
+    repo.commit("snapshot")
+
+    assert repo.dirty
+    assert repo.changed_files == 3
+    assert fvs2.commands == ["status --check-dirty", "commit -m snapshot -v"]
+
+
+def test_commit_stops_running_dirty_check(tmp_path, fvs2):
+    viewer, check = start_held_dirty_check(tmp_path, fvs2)
+
+    def create_state():
+        repo = FVSRepo(str(tmp_path))
+        repo.commit("snapshot")
+        repo._refresh()
+
+    assert finish(create_state), "commit waited for fvs2 status --check-dirty"
+    check.join(1)
+    assert not check.is_alive()
+    assert fvs2.commands == [
+        "status --check-dirty",
+        "status",
+        "states",
+        "branch list",
+        "terminate status --check-dirty",
+        "commit -m snapshot -v",
+        "status",
+        "states",
+        "branch list",
+    ]
+    assert not viewer.dirty
+
+
+def test_restore_stops_running_dirty_check(tmp_path, fvs2):
+    repo, check = start_held_dirty_check(tmp_path, fvs2)
+    repo._FVSRepo__states = {"state-id": {}}
+
+    assert finish(lambda: repo.restore_state("state-id")), (
+        "restore waited for fvs2 status --check-dirty"
+    )
+    check.join(1)
+    assert not check.is_alive()
+    assert fvs2.commands == [
+        "status --check-dirty",
+        "terminate status --check-dirty",
+        "restore -s state-id -v --reset",
+    ]
+
+
+def test_dirty_check_replaces_running_dirty_check(tmp_path, fvs2):
+    make_repo(tmp_path)
+    second = FVSRepo(str(tmp_path))
+    first, check = start_held_dirty_check(tmp_path, fvs2)
+    fvs2.commands.clear()
+
+    assert finish(second.check_dirty), "dirty checks ran one after another"
+    check.join(1)
+    assert not check.is_alive()
+    assert fvs2.commands == [
+        "terminate status --check-dirty",
+        "status --check-dirty",
+    ]
+    assert fvs2.running_dirty_checks() == []
+    assert not first.dirty
+    assert second.dirty
+    assert second.changed_files == 3
