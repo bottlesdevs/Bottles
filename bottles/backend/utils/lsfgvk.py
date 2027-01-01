@@ -19,13 +19,59 @@ import os
 import shutil
 import tempfile
 
+LSFG_VK_DLL_NAME = "lsfg-vk.dll"
+LEGACY_LSFG_VK_DLL_NAME = "Lossless.dll"
+LSFG_VK_DLL_NAMES = (LSFG_VK_DLL_NAME, LEGACY_LSFG_VK_DLL_NAME)
+ALLOWED_LSFG_VK_DLL_NAMES = frozenset(name.casefold() for name in LSFG_VK_DLL_NAMES)
+
 
 def get_lsfg_vk_dll_path(bottle_path):
-    return os.path.join(bottle_path, "lsfg-vk", "Lossless.dll")
+    return os.path.join(bottle_path, "lsfg-vk", LSFG_VK_DLL_NAME)
+
+
+def find_lsfg_vk_dll_path(bottle_path):
+    for name in LSFG_VK_DLL_NAMES:
+        path = os.path.join(bottle_path, "lsfg-vk", name)
+        if os.path.isfile(path):
+            return path
+    return ""
+
+
+def resolve_lsfg_vk_dll_path(bottle_path):
+    target = get_lsfg_vk_dll_path(bottle_path)
+    if os.path.isfile(target):
+        return target
+
+    legacy = os.path.join(bottle_path, "lsfg-vk", LEGACY_LSFG_VK_DLL_NAME)
+    if not os.path.isfile(legacy):
+        return target
+
+    try:
+        os.replace(legacy, target)
+    except OSError:
+        return legacy
+
+    return target
+
+
+def _remove_stale_legacy_dll(legacy, target):
+    if not os.path.lexists(legacy):
+        return
+    try:
+        if (
+            os.path.exists(target)
+            and os.path.exists(legacy)
+            and os.path.samefile(legacy, target)
+        ):
+            return
+    except OSError:
+        pass
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(legacy)
 
 
 def store_lsfg_vk_dll(source, bottle_path):
-    if os.path.basename(source).casefold() != "lossless.dll":
+    if os.path.basename(source).casefold() not in ALLOWED_LSFG_VK_DLL_NAMES:
         raise ValueError("Unexpected DLL name")
 
     with open(source, "rb") as file:
@@ -35,10 +81,12 @@ def store_lsfg_vk_dll(source, bottle_path):
     target = get_lsfg_vk_dll_path(bottle_path)
     target_dir = os.path.dirname(target)
     os.makedirs(target_dir, exist_ok=True)
+    legacy = os.path.join(target_dir, LEGACY_LSFG_VK_DLL_NAME)
     if os.path.exists(target) and os.path.samefile(source, target):
+        _remove_stale_legacy_dll(legacy, target)
         return target
 
-    fd, temporary = tempfile.mkstemp(dir=target_dir, prefix=".Lossless-", suffix=".dll")
+    fd, temporary = tempfile.mkstemp(dir=target_dir, prefix=".lsfg-vk-", suffix=".dll")
     os.close(fd)
     try:
         shutil.copy2(source, temporary)
@@ -48,12 +96,14 @@ def store_lsfg_vk_dll(source, bottle_path):
             os.remove(temporary)
         raise
 
+    _remove_stale_legacy_dll(legacy, target)
     return target
 
 
 def remove_lsfg_vk_dll(bottle_path):
-    target = get_lsfg_vk_dll_path(bottle_path)
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(target)
+    target_dir = os.path.join(bottle_path, "lsfg-vk")
+    for name in LSFG_VK_DLL_NAMES:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(target_dir, name))
     with contextlib.suppress(OSError):
-        os.rmdir(os.path.dirname(target))
+        os.rmdir(target_dir)

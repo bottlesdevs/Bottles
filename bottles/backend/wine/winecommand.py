@@ -32,7 +32,7 @@ from bottles.backend.utils.generic import (
 )
 from bottles.backend.utils.gpu import GPUUtils
 from bottles.backend.utils.hidraw import normalize_hidraw_id
-from bottles.backend.utils.lsfgvk import get_lsfg_vk_dll_path
+from bottles.backend.utils.lsfgvk import resolve_lsfg_vk_dll_path
 from bottles.backend.utils.manager import ManagerUtils
 from bottles.backend.utils.steam import SteamUtils
 from bottles.backend.utils.terminal import TerminalUtils
@@ -201,7 +201,7 @@ def apply_lsfg_vk_preferences(
     if not getattr(params, "lsfg_vk", False):
         return
 
-    dll = get_lsfg_vk_dll_path(bottle_path)
+    dll = resolve_lsfg_vk_dll_path(bottle_path) if version in (1, 2) else ""
     try:
         multiplier = int(getattr(params, "lsfg_vk_multiplier", 2))
         flow_scale = float(getattr(params, "lsfg_vk_flow_scale", 1.0))
