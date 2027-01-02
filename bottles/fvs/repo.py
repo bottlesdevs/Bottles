@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from fcntl import LOCK_EX, LOCK_NB, LOCK_UN, flock
 from threading import Lock
+from typing import ClassVar
 
 from bottles.fvs.exceptions import (
     FVSNothingToCommit,
@@ -48,6 +49,7 @@ DEFAULT_BLOCK_SIZE = 1048576  # 1 MiB
 class FVSRepo:
     _REPO_LOCKS = {}
     _REPO_LOCKS_LOCK = Lock()
+    _DIRTY_CHECKS: ClassVar[dict[str, subprocess.Popen]] = {}
 
     def __init__(self, repo_path: str, use_compression: bool = False, no_init: bool = False, block_size: int = DEFAULT_BLOCK_SIZE):
         self._repo_path = repo_path
@@ -195,6 +197,16 @@ class FVSRepo:
         cmd = [self._fvs2] + list(args)
         return subprocess.run(cmd, cwd=self._repo_path, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=check)
 
+    def _stop_dirty_check(self):
+        """Stop the running dirty check. Call it with the repository lock held."""
+        with self._REPO_LOCKS_LOCK:
+            process = self._DIRTY_CHECKS.pop(os.path.realpath(self._repo_path), None)
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+
     def _init_repo(self):
         if not os.path.exists(os.path.join(self._repo_path, ".fvs2")):
             # Prevent auto-init if legacy systems are found
@@ -232,6 +244,7 @@ class FVSRepo:
                 if cancel_event is not None
                 else None
             )
+            self._stop_dirty_check()
             args = [self._fvs2, "commit", "-m", message, "-v"]
             
             process = subprocess.Popen(
@@ -332,7 +345,8 @@ class FVSRepo:
                     break
             if not matched:
                 raise FVSStateNotFound(state_id)
-                
+
+            self._stop_dirty_check()
             args = [self._fvs2, "restore", "-s", state_id, "-v"]
             if reset:
                 args.append("--reset")
@@ -418,21 +432,45 @@ class FVSRepo:
                 self.__branches = [b.strip().lstrip("* ") for b in branches_res.stdout.split("\n") if b.strip()]
 
     def check_dirty(self):
-        """Specifically runs the slow dirty check and updates the dirty/changed_files properties."""
+        """Specifically runs the slow dirty check and updates the dirty/changed_files properties.
+
+        fvs2 hashes every file for this check. The repository lock is held only
+        while the check starts, so other commands do not wait for it. A commit,
+        a restore or a newer dirty check stops it.
+        """
+        if not os.path.exists(os.path.join(self._repo_path, ".fvs2")):
+            return
+
+        repo_path = os.path.realpath(self._repo_path)
         with self._lock:
-            if not os.path.exists(os.path.join(self._repo_path, ".fvs2")):
-                return
-            res = self._run_cmd("status", "--check-dirty", check=False)
-            if res.returncode == 0:
-                for line in res.stdout.splitlines():
-                    sline = line.strip().lower()
-                    if sline.startswith("dirty="):
-                        self.__dirty = sline.replace("dirty=", "").strip() == "true"
-                    elif sline.startswith("changed_files="):
-                        try:
-                            self.__changed_files = int(sline.replace("changed_files=", "").strip())
-                        except ValueError:
-                            pass
+            self._stop_dirty_check()
+            process = subprocess.Popen(
+                [self._fvs2, "status", "--check-dirty"],
+                cwd=self._repo_path,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            with self._REPO_LOCKS_LOCK:
+                self._DIRTY_CHECKS[repo_path] = process
+
+        try:
+            stdout, _stderr = process.communicate()
+        finally:
+            with self._REPO_LOCKS_LOCK:
+                if self._DIRTY_CHECKS.get(repo_path) is process:
+                    del self._DIRTY_CHECKS[repo_path]
+
+        if process.returncode == 0:
+            for line in stdout.splitlines():
+                sline = line.strip().lower()
+                if sline.startswith("dirty="):
+                    self.__dirty = sline.replace("dirty=", "").strip() == "true"
+                elif sline.startswith("changed_files="):
+                    try:
+                        self.__changed_files = int(sline.replace("changed_files=", "").strip())
+                    except ValueError:
+                        pass
 
     @property
     def has_no_states(self) -> bool:
