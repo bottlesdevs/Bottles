@@ -22,7 +22,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 from bottles.backend.logger import Logger
 from bottles.backend.utils.lsfgvk import (
-    get_lsfg_vk_dll_path,
+    find_lsfg_vk_dll_path,
     remove_lsfg_vk_dll,
     store_lsfg_vk_dll,
 )
@@ -64,8 +64,7 @@ class LsfgVkDialog(Adw.Window):
 
     def __update(self):
         parameters = self.config.Parameters
-        dll = get_lsfg_vk_dll_path(self.bottle_path)
-        self.__set_dll_path(dll if os.path.isfile(dll) else "")
+        self.__set_dll_path(find_lsfg_vk_dll_path(self.bottle_path))
         self.spin_multiplier.set_value(parameters.lsfg_vk_multiplier)
         self.spin_flow_scale.set_value(parameters.lsfg_vk_flow_scale)
         self.switch_performance_mode.set_active(parameters.lsfg_vk_performance_mode)
@@ -91,7 +90,7 @@ class LsfgVkDialog(Adw.Window):
                 self.__set_dll_path(path)
             except GLib.Error as error:
                 if error.code != 2:
-                    logging.warning("Error selecting Lossless.dll: %s" % error)
+                    logging.warning("Error selecting lsfg-vk DLL: %s" % error)
 
         dll_filter = Gtk.FileFilter()
         dll_filter.set_name(_("Windows libraries"))
@@ -101,7 +100,7 @@ class LsfgVkDialog(Adw.Window):
         filters.append(dll_filter)
 
         dialog = Gtk.FileDialog.new()
-        dialog.set_title(_("Select Lossless.dll"))
+        dialog.set_title(_("Select lsfg-vk.dll or Lossless.dll"))
         dialog.set_modal(True)
         dialog.set_filters(filters)
         dialog.set_default_filter(dll_filter)
@@ -160,8 +159,8 @@ class LsfgVkDialog(Adw.Window):
         if error:
             self.window.show_toast(
                 _(
-                    "Select Lossless.dll from a legitimate Lossless Scaling "
-                    "installation."
+                    "Select lsfg-vk.dll or Lossless.dll from a legitimate "
+                    "Lossless Scaling installation."
                 )
             )
             return

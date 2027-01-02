@@ -37,7 +37,7 @@ def _dialog(dll_path):
 
 
 def test_lsfg_vk_dialog_saves_settings(tmp_path):
-    dll = tmp_path / "Lossless.dll"
+    dll = tmp_path / "lsfg-vk.dll"
     dll.touch()
     dialog = _dialog(str(dll))
 
@@ -56,7 +56,7 @@ def test_lsfg_vk_dialog_saves_settings(tmp_path):
 
 
 def test_lsfg_vk_dialog_rejects_a_missing_dll(tmp_path):
-    dialog = _dialog(str(tmp_path / "Lossless.dll"))
+    dialog = _dialog(str(tmp_path / "lsfg-vk.dll"))
 
     LsfgVkDialog._LsfgVkDialog__idle_save(dialog)
 
@@ -65,13 +65,14 @@ def test_lsfg_vk_dialog_rejects_a_missing_dll(tmp_path):
     dialog.close.assert_not_called()
 
 
-def test_lsfg_vk_dll_is_copied_inside_the_bottle(tmp_path):
+@pytest.mark.parametrize("source_name", ["lsfg-vk.dll", "Lossless.dll"])
+def test_lsfg_vk_dll_is_copied_inside_the_bottle(tmp_path, source_name):
     source_dir = tmp_path / "Steam" / "Lossless Scaling"
     source_dir.mkdir(parents=True)
-    source = source_dir / "Lossless.dll"
+    source = source_dir / source_name
     source.write_bytes(b"MZnew payload")
     bottle = tmp_path / "Bottle"
-    old_target = bottle / "lsfg-vk" / "Lossless.dll"
+    old_target = bottle / "lsfg-vk" / "lsfg-vk.dll"
     old_target.parent.mkdir(parents=True)
     old_target.write_bytes(b"MZold payload")
 
@@ -79,11 +80,12 @@ def test_lsfg_vk_dll_is_copied_inside_the_bottle(tmp_path):
 
     assert target == str(old_target)
     assert old_target.read_bytes() == b"MZnew payload"
-    assert not list(old_target.parent.glob(".Lossless-*.dll"))
+    assert not list(old_target.parent.glob(".*.dll"))
 
 
-def test_lsfg_vk_dll_can_be_removed(tmp_path):
-    dll = tmp_path / "Bottle" / "lsfg-vk" / "Lossless.dll"
+@pytest.mark.parametrize("filename", ["lsfg-vk.dll", "Lossless.dll"])
+def test_lsfg_vk_dll_can_be_removed(tmp_path, filename):
+    dll = tmp_path / "Bottle" / "lsfg-vk" / filename
     dll.parent.mkdir(parents=True)
     dll.write_bytes(b"MZpayload")
 
@@ -97,6 +99,7 @@ def test_lsfg_vk_dll_can_be_removed(tmp_path):
     ("name", "contents"),
     [
         ("Other.dll", b"MZpayload"),
+        ("lsfg-vk.dll", b"not a PE file"),
         ("Lossless.dll", b"not a PE file"),
     ],
 )
@@ -108,4 +111,4 @@ def test_lsfg_vk_dll_copy_rejects_invalid_files(tmp_path, name, contents):
     with pytest.raises(ValueError):
         store_lsfg_vk_dll(str(source), str(bottle))
 
-    assert not (bottle / "lsfg-vk" / "Lossless.dll").exists()
+    assert not (bottle / "lsfg-vk" / "lsfg-vk.dll").exists()
